@@ -235,22 +235,22 @@ export function list(query: ListQuery, viewer: Viewer): ListResult {
   const rules = rulesLib();
   const paging = normalizePaging(query);
   const offset = (paging.page - 1) * paging.pageSize;
-  const search = Trim(query.search);
   const conditions: string[] = [scopeCondition(query.scope, viewer, rules)];
   let escaped: string;
-  if (query.status != "") {
+  if (!IsEmptyValue(query.status)) {
     conditions.push(stageCondition(rules.stagesOfStatus(query.status)));
   }
-  if (search != "") {
+  if (!(tools_library.string_is_null_or_empty(query.search) as boolean)) {
     // Поиск по части ФИО сотрудника; символы шаблона LIKE экранируются.
-    escaped = StrReplace(StrReplace(StrReplace(search, "[", "[[]"), "%", "[%]"), "_", "[_]");
+    escaped = StrReplace(StrReplace(StrReplace(Trim(query.search), "[", "[[]"), "%", "[%]"), "_", "[_]");
     conditions.push(`r.person_fullname LIKE ${SqlLiteral("%" + escaped + "%")}`);
   }
   const where = requestsWhere(conditions.join(" AND "));
 
-  const total = OptInt(ArrayOptFirstElem(XQuery<{ total: XmlElem<number> }>(`sql:
+  const countRow = ArrayOptFirstElem(XQuery<{ total: XmlElem<number> }>(`sql:
     ${declareViewer(viewer)}
-    SELECT COUNT(*) AS total FROM dbo.requests r WHERE ${where}`)).total, 0);
+    SELECT COUNT(*) AS total FROM dbo.requests r WHERE ${where}`));
+  const total = (countRow == undefined ? 0 : OptInt(countRow.total, 0));
 
   const items: RequestItem[] = [];
   let rows: ItemRow[];
@@ -284,11 +284,6 @@ export function details(requestId: number, viewer: Viewer): RequestDetails | und
   return result;
 }
 
-/** Пусто или одни пробелы. */
-function isBlank(value: string | undefined): boolean {
-  return value == undefined || Trim(value) == "";
-}
-
 /**
  * Проверка полей заявки. Стоимость приходит уже числом (OptReal), неразобранная — undefined.
  * В объекте должны быть все поля, пусть и со значением undefined: чтение отсутствующего
@@ -300,11 +295,11 @@ export function validateInput(input: Partial<RequestInput>): FieldErrors | undef
   const startDate = OptDate(input.startDate);
   const finishDate = OptDate(input.finishDate);
 
-  if (isBlank(input.trainingName)) {
+  if (tools_library.string_is_null_or_empty(input.trainingName as string) as boolean) {
     errors.trainingName = "Укажите название обучения";
     hasErrors = true;
   }
-  if (isBlank(input.provider)) {
+  if (tools_library.string_is_null_or_empty(input.provider as string) as boolean) {
     errors.provider = "Укажите провайдера";
     hasErrors = true;
   }

@@ -172,6 +172,12 @@ export function reserve(request: RequestDocumentTopElem, cost: number): ReserveR
     return "no_budget";
   }
   const budgetId = budget.id.Value;
+  // Тип выплаты заводится при настройке стенда; без него выплату не создаём вовсе, чтобы не оставить её недозаполненной.
+  const paymentType = ArrayOptFirstElem(XQuery<{ id: XmlElem<number> }>(`sql:
+    SELECT TOP 1 id FROM dbo.payment_types WHERE code = 'training'`));
+  if (paymentType == undefined) {
+    throw "Не найден тип выплаты с кодом training: проверьте настройку стенда";
+  }
 
   const found = paymentOf(request);
   let payment: PaymentDocument;
@@ -186,8 +192,6 @@ export function reserve(request: RequestDocumentTopElem, cost: number): ReserveR
   } else {
     payment = OpenDoc<PaymentDocument>(UrlFromDocID(found.id.Value));
   }
-  const paymentType = ArrayOptFirstElem(XQuery<{ id: XmlElem<number> }>(`sql:
-    SELECT TOP 1 id FROM dbo.payment_types WHERE code = 'training'`));
   const te = payment.TopElem;
   te.name.Value = "Внешнее обучение, заявка " + request.code.Value;
   te.status.Value = "plan";
@@ -200,12 +204,12 @@ export function reserve(request: RequestDocumentTopElem, cost: number): ReserveR
   payment.Save();
 
   const info = budgetInfo(budgetId);
-  if (info == undefined || info.available < 0) {
-    te.status.Value = "cancel";
-    payment.Save();
-    return "budget_exceeded";
+  if (info != undefined && info.available >= 0) {
+    return "ok";
   }
-  return "ok";
+  te.status.Value = "cancel";
+  payment.Save();
+  return "budget_exceeded";
 }
 
 /** Списать зарезервированное (переход на этап «на обучении», правило 4). */
