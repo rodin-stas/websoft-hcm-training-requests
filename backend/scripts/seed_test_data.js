@@ -18,6 +18,7 @@ function findId(catalog, code) {
 function openOrNew(form, catalog, code) {
   var id = findId(catalog, code);
   var doc;
+
   if (id != null) {
     doc = OpenDoc(UrlFromDocID(id));
   } else {
@@ -25,6 +26,7 @@ function openOrNew(form, catalog, code) {
     doc.BindToDb(DefaultDb);
     doc.TopElem.code = code;
   }
+
   return doc;
 }
 
@@ -45,9 +47,11 @@ saveDoc(docOrg, "org");
 var costCenters = [
   ["cc_hq", "Головной офис"],
   ["cc_dev", "Разработка"],
-  ["cc_sales", "Продажи"]
+  ["cc_sales", "Продажи"],
 ];
-var i, docCc;
+var i;
+var docCc;
+
 for (i = 0; i < ArrayCount(costCenters); i++) {
   docCc = openOrNew("cost_center", "cost_centers", costCenters[i][0]);
   docCc.TopElem.name = costCenters[i][1];
@@ -62,9 +66,10 @@ var subdivisions = [
   ["dev", "Отдел разработки", "hq", "cc_dev"],
   ["dev_front", "Группа фронтенда", "dev", ""],
   ["sales", "Отдел продаж", "hq", "cc_sales"],
-  ["training", "Отдел обучения", "hq", ""]
+  ["training", "Отдел обучения", "hq", ""],
 ];
 var docSub;
+
 for (i = 0; i < ArrayCount(subdivisions); i++) {
   docSub = openOrNew("subdivision", "subdivisions", subdivisions[i][0]);
   docSub.TopElem.name = subdivisions[i][1];
@@ -85,9 +90,16 @@ var people = [
   ["sales_head", "Морозов", "Игорь", "Петрович", "m", "Руководитель продаж", "sales", true],
   ["sales1", "Васильева", "Елена", "Дмитриевна", "w", "Менеджер по продажам", "sales", false],
   ["training_head", "Ковалёва", "Светлана", "Юрьевна", "w", "Руководитель отдела обучения", "training", true],
-  ["training1", "Фёдоров", "Артём", "Николаевич", "m", "Специалист по обучению", "training", false]
+  ["training1", "Фёдоров", "Артём", "Николаевич", "m", "Специалист по обучению", "training", false],
 ];
-var p, docPos, docColl, tePos, teColl, collId, posId;
+var p;
+var docPos;
+var docColl;
+var tePos;
+var teColl;
+var collId;
+var posId;
+
 for (i = 0; i < ArrayCount(people); i++) {
   p = people[i];
 
@@ -132,9 +144,11 @@ var bosses = [
   ["sales_head", "director"],
   ["sales1", "sales_head"],
   ["training_head", "director"],
-  ["training1", "training_head"]
+  ["training1", "training_head"],
 ];
-var fm, teBoss;
+var fm;
+var teBoss;
+
 for (i = 0; i < ArrayCount(bosses); i++) {
   docColl = OpenDoc(UrlFromDocID(ids[bosses[i][0]]));
   teBoss = OpenDoc(UrlFromDocID(ids[bosses[i][1]])).TopElem;
@@ -153,6 +167,7 @@ for (i = 0; i < ArrayCount(bosses); i++) {
 // Руководители задаются только в карточках сотрудников: у подразделений список пустой.
 for (i = 0; i < ArrayCount(subdivisions); i++) {
   docSub = OpenDoc(UrlFromDocID(ids[subdivisions[i][0]]));
+
   if (ArrayCount(docSub.TopElem.func_managers) > 0) {
     docSub.TopElem.func_managers.Clear();
     docSub.Save();
@@ -173,9 +188,12 @@ var budgets = [
   ["cc_dev", PERIOD_2026, "2026", 150000],
   ["cc_dev", PERIOD_2027, "2027", 250000],
   ["cc_sales", PERIOD_2026, "2026", 100000],
-  ["cc_sales", PERIOD_2027, "2027", 120000]
+  ["cc_sales", PERIOD_2027, "2027", 120000],
 ];
-var b, docBudget, code;
+var b;
+var docBudget;
+var code;
+
 for (i = 0; i < ArrayCount(budgets); i++) {
   b = budgets[i];
   code = "training_" + b[0] + "_" + b[2];

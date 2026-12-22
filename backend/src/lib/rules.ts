@@ -40,11 +40,13 @@ function stageStatuses(): StageInfo[] {
 function stageInfo(stage: Stage): StageInfo {
   const table = stageStatuses();
   let i: number;
+
   for (i = 0; i < table.length; i++) {
     if (table[i].stage == stage) {
       return table[i];
     }
   }
+
   throw "Неизвестный этап заявки: " + stage;
 }
 
@@ -58,29 +60,35 @@ export function stagesOfStatus(status: string): Stage[] {
   const table = stageStatuses();
   const stages: Stage[] = [];
   let i: number;
+
   for (i = 0; i < table.length; i++) {
     if (table[i].status == status) {
       stages.push(table[i].stage);
     }
   }
+
   return stages;
 }
 
 /** Что пользователь может сделать с заявкой на этом этапе. */
 export function allowedActions(stage: Stage, roles: Roles): AllowedAction[] {
   const actions: AllowedAction[] = [];
+
   // Свою заявку согласовать нельзя (правило 3), даже руководителю и отделу обучения.
   if (roles.isAuthor) {
     if (stageInfo(stage).beforePayment) {
       actions.push("change_cost");
       actions.push("cancel");
     }
+
     return actions;
   }
+
   if (roles.isCurrentApprover && stage == "boss_approval") {
     actions.push("boss_approve");
     actions.push("boss_reject");
   }
+
   if (roles.isTrainingDepartment) {
     if (stage == "training_approval") {
       actions.push("training_approve");
@@ -91,6 +99,7 @@ export function allowedActions(stage: Stage, roles: Roles): AllowedAction[] {
       actions.push("finish");
     }
   }
+
   return actions;
 }
 
@@ -99,11 +108,13 @@ export function stagesWithActions(roles: Roles): Stage[] {
   const table = stageStatuses();
   const stages: Stage[] = [];
   let i: number;
+
   for (i = 0; i < table.length; i++) {
     if (allowedActions(table[i].stage, roles).length > 0) {
       stages.push(table[i].stage);
     }
   }
+
   return stages;
 }
 

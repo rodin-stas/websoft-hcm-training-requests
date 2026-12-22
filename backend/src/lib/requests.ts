@@ -68,6 +68,7 @@ function stageCondition(stages: Stage[]): string {
   if (stages.length == 0) {
     return "1 = 0";
   }
+
   return `r.workflow_state IN (${sqlList(stages)})`;
 }
 
@@ -93,26 +94,33 @@ function scopeCondition(scope: ListScope, viewer: Viewer, rules: Rules): string 
   if (scope == "my") {
     return `r.person_id = ${SqlLiteral(viewer.id)}`;
   }
+
   if (scope == "pending") {
     // Руководителю — где он текущий согласующий: признак «руководитель» не нужен, условие и так по данным.
     let decide = awaitingApproverCondition(rules);
+
     if (viewer.isTrainingDepartment) {
       decide = `(${decide} OR ${stageCondition(rules.stagesWithActions({ isAuthor: false, isCurrentApprover: false, isTrainingDepartment: true }))})`;
     }
+
     // Свою заявку не согласуешь (правило 3), кем бы ни был в ней.
     return `(${decide} AND r.person_id <> ${SqlLiteral(viewer.id)})`;
   }
+
   if (scope == "decided") {
     return `(${viewerIn("workflow_person_id")} = 1 AND ISNULL(${viewerIn("workflow_main_person_id")}, 0) = 0)`;
   }
+
   if (scope == "all") {
     if (viewer.isTrainingDepartment) {
       return "1 = 1";
     }
+
     if (ArrayCount(viewer.subordinates) > 0) {
       return `r.person_id IN (${sqlList(viewer.subordinates)})`;
     }
   }
+
   return "1 = 0";
 }
 
@@ -182,6 +190,7 @@ function isoDate(date: Date | undefined): string {
   if (date == undefined) {
     return "";
   }
+
   return StrXmlDate(date, false);
 }
 
@@ -212,15 +221,19 @@ function toItem(row: ItemRow, rules: Rules): RequestItem {
 function normalizePaging(query: ListQuery): { page: number; pageSize: number } {
   let page = query.page;
   let pageSize = query.pageSize;
+
   if (page < 1) {
     page = 1;
   }
+
   if (pageSize < 1) {
     pageSize = 20;
   }
+
   if (pageSize > 100) {
     pageSize = 100;
   }
+
   return { page: page, pageSize: pageSize };
 }
 
@@ -237,14 +250,17 @@ export function list(query: ListQuery, viewer: Viewer): ListResult {
   const offset = (paging.page - 1) * paging.pageSize;
   const conditions: string[] = [scopeCondition(query.scope, viewer, rules)];
   let escaped: string;
+
   if (!IsEmptyValue(query.status)) {
     conditions.push(stageCondition(rules.stagesOfStatus(query.status)));
   }
+
   if (!(tools_library.string_is_null_or_empty(query.search) as boolean)) {
     // Поиск по части ФИО сотрудника; символы шаблона LIKE экранируются.
     escaped = StrReplace(StrReplace(StrReplace(Trim(query.search), "[", "[[]"), "%", "[%]"), "_", "[_]");
     conditions.push(`r.person_fullname LIKE ${SqlLiteral("%" + escaped + "%")}`);
   }
+
   const where = requestsWhere(conditions.join(" AND "));
 
   const countRow = ArrayOptFirstElem(XQuery<{ total: XmlElem<number> }>(`sql:
@@ -255,12 +271,15 @@ export function list(query: ListQuery, viewer: Viewer): ListResult {
   const items: RequestItem[] = [];
   let rows: ItemRow[];
   let i: number;
+
   if (total > offset) {
     rows = itemRows(where, viewer, offset, paging.pageSize);
+
     for (i = 0; i < ArrayCount(rows); i++) {
       items.push(toItem(rows[i], rules));
     }
   }
+
   return { items: items, total: total, page: paging.page, pageSize: paging.pageSize };
 }
 
@@ -272,9 +291,11 @@ export function details(requestId: number, viewer: Viewer): RequestDetails | und
   const rules = rulesLib();
   const where = requestsWhere(`r.id = ${SqlLiteral(requestId)} AND ${visibleCondition(viewer, rules)}`);
   const row = ArrayOptFirstElem(itemRows(where, viewer, 0, 1));
+
   if (row == undefined) {
     return undefined;
   }
+
   const result = toItem(row, rules) as RequestDetails;
   result.allowedActions = rules.allowedActions(result.stage, {
     isAuthor: OptInt(row.person_id) == viewer.id,
@@ -299,18 +320,22 @@ export function validateInput(input: Partial<RequestInput>): FieldErrors | undef
     errors.trainingName = "Укажите название обучения";
     hasErrors = true;
   }
+
   if (tools_library.string_is_null_or_empty(input.provider as string) as boolean) {
     errors.provider = "Укажите провайдера";
     hasErrors = true;
   }
+
   if (input.cost == undefined || !(input.cost > 0)) {
     errors.cost = "Стоимость должна быть больше нуля";
     hasErrors = true;
   }
+
   if (startDate == undefined) {
     errors.startDate = "Укажите дату начала";
     hasErrors = true;
   }
+
   if (finishDate == undefined) {
     errors.finishDate = "Укажите дату окончания";
     hasErrors = true;
@@ -322,5 +347,6 @@ export function validateInput(input: Partial<RequestInput>): FieldErrors | undef
   if (hasErrors) {
     return errors;
   }
+
   return undefined;
 }

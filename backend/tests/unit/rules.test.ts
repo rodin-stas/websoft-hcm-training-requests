@@ -28,6 +28,7 @@ describe("статус по этапу", () => {
   test("фильтр по статусу раскрывается обратно в этапы того же статуса", () => {
     const stages: Stage[] = ["boss_approval", "training_approval", "payment", "in_training", "completed", "rejected", "cancelled"];
     const statuses: Status[] = ["waiting", "approved", "rejected", "cancelled"];
+
     for (const status of statuses) {
       assert.deepEqual(
         stagesOfStatus(status),

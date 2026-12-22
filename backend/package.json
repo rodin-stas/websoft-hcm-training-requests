@@ -6,16 +6,25 @@
     "build": "wshcmx build --retain-non-ascii-characters",
     "watch": "wshcmx watch --retain-non-ascii-characters",
     "test": "node --test \"tests/unit/**/*.test.ts\"",
-    "test:api": "node --test \"tests/api/**/*.test.ts\""
+    "test:api": "node --test \"tests/api/**/*.test.ts\"",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "typecheck": "tsc --noEmit -p . && tsc -p tests",
+    "prepare": "node -e \"try { require('child_process').execSync('git config core.hooksPath .githooks', { stdio: 'ignore' }) } catch {}\""
   },
   "author": "",
   "license": "ISC",
   "type": "module",
   "private": "true",
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@stylistic/eslint-plugin": "^6.1.0",
     "@training/types": "file:../types",
+    "@types/node": "^24.19.5",
     "@wshcmx/cli": "^3.0.0",
     "@wshcmx/types": "^14.1.0",
-    "typescript": "6.0.3"
+    "eslint": "^10.17.0",
+    "typescript": "6.0.3",
+    "typescript-eslint": "^8.77.0"
   }
 }

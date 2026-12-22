@@ -15,9 +15,11 @@ export interface Viewer {
 export function managerOf(personId: number): number | undefined {
   // По типам — документ, на деле функция отдаёт запись каталога collaborators (проверено на стенде).
   const boss = tools.get_uni_user_boss(personId) as unknown as CollaboratorCatalogDocumentTopElem | undefined;
+
   if (boss == undefined) {
     return undefined;
   }
+
   return OptInt(boss.id);
 }
 

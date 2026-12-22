@@ -1,0 +1,28 @@
+#!/bin/sh
+# Проверки перед коммитом. Подключается в backend/package.json (prepare): git config core.hooksPath .githooks.
+# Проверяется рабочая копия пакета, в котором есть изменения в коммите. Тесты API и e2e не запускаются:
+# им нужен стенд. Пропустить проверку: git commit --no-verify.
+
+staged=$(git diff --cached --name-only --diff-filter=ACMR)
+
+# Запускает команду молча, а при ошибке показывает её вывод и прерывает коммит.
+check() {
+  dir=$1
+  shift
+  if ! output=$(cd "$dir" && "$@" 2>&1); then
+    echo "$output"
+    echo ""
+    echo "pre-commit: не прошло «$*» в $dir. Коммит остановлен."
+    exit 1
+  fi
+}
+
+# Контракт API в types/ используется бэкендом, поэтому его изменения тоже проверяются.
+if echo "$staged" | grep -qE '^(backend|types)/'; then
+  echo "pre-commit: бэкенд — линтер, типы, юнит-тесты"
+  check backend npm run lint
+  check backend npm run typecheck
+  check backend npm test
+fi
+
+exit 0

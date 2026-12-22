@@ -46,6 +46,7 @@ function budgetRows(where: string): BudgetInfo[] {
   let limit: number;
   let reserved: number;
   let charged: number;
+
   // Только цикл по индексу: for…of TypeScript собирает в «var _i = 0, rows_1 = rows», а HCM так не умеет.
   for (i = 0; i < ArrayCount(rows); i++) {
     row = rows[i];
@@ -62,6 +63,7 @@ function budgetRows(where: string): BudgetInfo[] {
       available: limit - (reserved + charged),
     });
   }
+
   return result;
 }
 
@@ -74,18 +76,22 @@ function costCenterOf(personId: number): number | undefined {
 export function periodOfYear(year: number): number | undefined {
   const row = ArrayOptFirstElem(XQuery<{ id: XmlElem<number> }>(`sql:
     SELECT TOP 1 id FROM dbo.budget_periods WHERE code = ${SqlLiteral(String(year))}`));
+
   if (row == undefined) {
     return undefined;
   }
+
   return OptInt(row.id);
 }
 
 /** Бюджет обучения сотрудника на период (id и валюта) или undefined. */
 function budgetOf(personId: number, periodId: number): { id: XmlElem<number>; currency: XmlElem<string> } | undefined {
   const costCenterId = costCenterOf(personId);
+
   if (costCenterId == undefined) {
     return undefined;
   }
+
   return ArrayOptFirstElem(XQuery<{ id: XmlElem<number>; currency: XmlElem<string> }>(`sql:
     SELECT TOP 1 b.id, b.currency FROM dbo.budgets b
     JOIN dbo.budget_types bt ON bt.id = b.type_id AND bt.code = 'training'
@@ -104,23 +110,29 @@ export function budgetInfo(budgetId: number): BudgetInfo | undefined {
  */
 export function budgetsForUser(viewer: Viewer, year: number): BudgetInfo[] {
   const yearCondition = `bp.code = ${SqlLiteral(String(year))}`;
+
   if (viewer.isTrainingDepartment) {
     return budgetRows(yearCondition);
   }
+
   const requestsLib = OpenCodeLib<typeof import("./requests")>("x-local://wt/web/training_requests/lib/requests.js");
   const persons = ArrayUnion(viewer.subordinates, requestsLib.awaitingAuthors(viewer)) as number[];
   const costCenters: number[] = [];
   let costCenterId: number | undefined;
   let i: number;
+
   for (i = 0; i < ArrayCount(persons); i++) {
     costCenterId = costCenterOf(persons[i]);
+
     if (costCenterId != undefined) {
       costCenters.push(costCenterId);
     }
   }
+
   if (costCenters.length == 0) {
     return [];
   }
+
   return budgetRows(`${yearCondition} AND b.cost_center_id IN (${ArrayMerge(costCenters, "SqlLiteral(This)", ", ")})`);
 }
 
@@ -139,17 +151,22 @@ function paymentOf(request: RequestDocumentTopElem): PaymentRow | undefined {
 /** Поставить выплате заявки статус. Без выплаты или в том же статусе ничего не делает и документ не открывает. */
 function setPaymentStatus(request: RequestDocumentTopElem, status: string): void {
   const row = paymentOf(request);
+
   if (row == undefined) {
     return;
   }
+
   if (row.status.Value == status) {
     return;
   }
+
   const payment = OpenDoc<PaymentDocument>(UrlFromDocID(row.id.Value));
   payment.TopElem.status.Value = status;
+
   if (status == "close") {
     payment.TopElem.pay_date.Value = Date();
   }
+
   payment.Save();
 }
 
@@ -168,19 +185,23 @@ export function reserve(request: RequestDocumentTopElem, cost: number): ReserveR
   const personId = request.person_id.Value;
   const periodId = request.budget_period_id.Value;
   const budget = budgetOf(personId, periodId);
+
   if (budget == undefined) {
     return "no_budget";
   }
+
   const budgetId = budget.id.Value;
   // Тип выплаты заводится при настройке стенда; без него выплату не создаём вовсе, чтобы не оставить её недозаполненной.
   const paymentType = ArrayOptFirstElem(XQuery<{ id: XmlElem<number> }>(`sql:
     SELECT TOP 1 id FROM dbo.payment_types WHERE code = 'training'`));
+
   if (paymentType == undefined) {
     throw "Не найден тип выплаты с кодом training: проверьте настройку стенда";
   }
 
   const found = paymentOf(request);
   let payment: PaymentDocument;
+
   if (found == undefined) {
     payment = tools.new_doc_by_name<PaymentDocument>("payment", false);
     payment.BindToDb(DefaultDb);
@@ -192,6 +213,7 @@ export function reserve(request: RequestDocumentTopElem, cost: number): ReserveR
   } else {
     payment = OpenDoc<PaymentDocument>(UrlFromDocID(found.id.Value));
   }
+
   const te = payment.TopElem;
   te.name.Value = "Внешнее обучение, заявка " + request.code.Value;
   te.status.Value = "plan";
@@ -204,9 +226,11 @@ export function reserve(request: RequestDocumentTopElem, cost: number): ReserveR
   payment.Save();
 
   const info = budgetInfo(budgetId);
+
   if (info != undefined && info.available >= 0) {
     return "ok";
   }
+
   te.status.Value = "cancel";
   payment.Save();
   return "budget_exceeded";
