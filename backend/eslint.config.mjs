@@ -133,6 +133,8 @@ export default defineConfig(
       "no-restricted-syntax": ["error", ...spxmlRestrictions],
       // && и || в SP-XML работают только с булевыми значениями, а объект в условии надо явно
       // сравнивать с undefined. Правило требует того же от любого условия.
+      // На сервере alert не показывает окно, а пишет в журнал платформы (xhttp, журнал агента).
+      "no-alert": "off",
       "@typescript-eslint/strict-boolean-expressions": ["error", {
         allowString: false,
         allowNumber: false,

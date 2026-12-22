@@ -5,7 +5,7 @@ import { onMounted, ref } from "vue";
 const apiAnswer = ref("…");
 
 onMounted(async () => {
-  const response = await fetch("/custom_web_template.html?object_code=training_requests_api&action=ping");
+  const response = await fetch("/custom_web_template.html?object_code=training_requests_api&action=me");
   apiAnswer.value = await response.text();
 });
 </script>

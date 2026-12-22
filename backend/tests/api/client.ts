@@ -1,16 +1,73 @@
 // Клиент шаблона API для тестов на стенде. Пользователи и пароль — из backend/scripts/seed_test_data.js.
+// Методы и их параметры типизированы контрактом: опечатка в имени параметра не соберётся.
+import assert from "node:assert/strict";
+import type { ApiAction, ApiMethods, ApiResponse, ErrorCode } from "@training/types";
+
 const BASE_URL = process.env.HCM_URL ?? "http://127.0.0.1:8090";
 const PASSWORD = "Test123!";
+
+/** Параметры метода чтения; у методов изменения их нет, у них тело. */
+type Params<A extends ApiAction> = ApiMethods[A] extends { params: infer P } ? P : never;
 
 export type TestUser =
   | "director" | "dev_head" | "dev1" | "dev2" | "front_lead" | "front1"
   | "sales_head" | "sales1" | "training_head" | "training1";
 
-export async function callApi(user: TestUser, action: string, body?: unknown): Promise<Response> {
-  const url = `${BASE_URL}/custom_web_template.html?object_code=training_requests_api&action=${action}`;
-  return fetch(url, {
-    method: body === undefined ? "GET" : "POST",
-    headers: { Authorization: `Basic ${btoa(`${user}:${PASSWORD}`)}` },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
+function apiUrl(action: string, params: object = {}): string {
+  const query = new URLSearchParams({ object_code: "training_requests_api", action });
+
+  for (const [name, value] of Object.entries(params)) {
+    query.set(name, String(value));
+  }
+
+  return `${BASE_URL}/custom_web_template.html?${query}`;
+}
+
+function authHeader(user: TestUser): Record<string, string> {
+  return { Authorization: `Basic ${btoa(`${user}:${PASSWORD}`)}` };
+}
+
+/** Метод чтения: параметры в строке запроса. */
+export function apiGet<A extends ApiAction>(
+  user: TestUser,
+  action: A,
+  params?: Partial<Params<A>>,
+): Promise<Response> {
+  return fetch(apiUrl(action, params), { headers: authHeader(user) });
+}
+
+/** Метод изменения: тело в JSON. */
+export function apiPost(user: TestUser, action: ApiAction, body: unknown): Promise<Response> {
+  return fetch(apiUrl(action), { method: "POST", headers: authHeader(user), body: JSON.stringify(body) });
+}
+
+async function parse<T>(response: Response): Promise<ApiResponse<T>> {
+  assert.match(response.headers.get("content-type") ?? "", /application\/json/);
+  return (await response.json()) as ApiResponse<T>;
+}
+
+/** Успешный ответ: статус 200, ok и данные метода. */
+export async function expectData<A extends ApiAction>(
+  response: Response | Promise<Response>,
+): Promise<ApiMethods[A]["result"]> {
+  const resolved = await response;
+  const result = await parse<ApiMethods[A]["result"]>(resolved);
+
+  assert.equal(resolved.status, 200);
+  assert.ok(result.ok, JSON.stringify(result));
+  return result.data;
+}
+
+/** Ответ с ошибкой: HTTP-статус и код из контракта. */
+export async function expectError(
+  response: Response | Promise<Response>,
+  status: number,
+  code: ErrorCode,
+): Promise<void> {
+  const resolved = await response;
+  const result = await parse<unknown>(resolved);
+
+  assert.equal(resolved.status, status);
+  assert.ok(!result.ok, JSON.stringify(result));
+  assert.equal(result.error.code, code);
 }

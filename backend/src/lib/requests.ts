@@ -8,17 +8,27 @@
 //
 // Id в SQL по XML-колонкам согласующих передаются строкой: при сравнении с числом SQL Server
 // сводит 64-битные id к дробным числам и путает соседние (проверено на стенде).
-import type { FieldErrors, ListResult, ListScope, RequestDetails, RequestInput, RequestItem, Stage } from "@training/types";
+import type {
+  FieldErrors,
+  ListResult,
+  ListScope,
+  RequestDetails,
+  RequestInput,
+  RequestItem,
+  Stage,
+  Status,
+} from "@training/types";
 import type { Viewer } from "./access";
 
 /**
  * Параметры списка, которые собрал шаблон API. Все поля есть всегда: в серверном JS HCM чтение
  * отсутствующего свойства объекта — ошибка, а не undefined. Пустая строка — фильтра нет.
+ * page и pageSize — как пришли: умолчания и границы задаёт list (0 — взять умолчание).
  */
 export interface ListQuery {
   scope: ListScope;
   search: string;
-  status: string;
+  status: Status | "";
   page: number;
   pageSize: number;
 }

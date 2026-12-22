@@ -39,9 +39,8 @@ export function viewerOf(userId: number): Viewer {
   };
 }
 
-/** Кто вошёл и какие разделы приложения ему показывать. user — curUser шаблона API. */
-export function currentUser(user: CollaboratorDocumentTopElem): CurrentUser {
-  const viewer = viewerOf(user.id.Value);
+/** Кто вошёл и какие разделы приложения ему показывать. user — curUser шаблона API, viewer — его права. */
+export function currentUser(user: CollaboratorDocumentTopElem, viewer: Viewer): CurrentUser {
   const isManager = ArrayCount(viewer.subordinates) > 0;
   const isApprover = isManager || OpenCodeLib<typeof import("./requests")>(
     "x-local://wt/web/training_requests/lib/requests.js",
