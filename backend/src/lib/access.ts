@@ -1,0 +1,54 @@
+// Кто работает с приложением: руководитель, отдел обучения. Руководители и подчинённые —
+// коробочными функциями tools по функциональным руководителям из карточки сотрудника.
+import type { CurrentUser } from "@training/types";
+
+/** Пользователь и его права: от них зависят видимые заявки, действия и бюджеты. Считается раз на запрос. */
+export interface Viewer {
+  /** Числом: только внутри сервера, для SQL и сравнений. В ответ API id уходит строкой (см. CurrentUser). */
+  id: number;
+  isTrainingDepartment: boolean;
+  /** Прямые подчинённые. Есть хотя бы один — пользователь руководитель. */
+  subordinates: number[];
+}
+
+/** Непосредственный руководитель сотрудника (правило 3) или undefined. */
+export function managerOf(personId: number): number | undefined {
+  // По типам — документ, на деле функция отдаёт запись каталога collaborators (проверено на стенде).
+  const boss = tools.get_uni_user_boss(personId) as unknown as CollaboratorCatalogDocumentTopElem | undefined;
+  if (boss == undefined) {
+    return undefined;
+  }
+  return OptInt(boss.id);
+}
+
+/** Состоит ли сотрудник в группе «Отдел обучения» (код training_department). */
+function isTrainingDepartment(personId: number): boolean {
+  const row = ArrayOptFirstElem(XQuery(`sql:
+    SELECT TOP 1 collaborator_id FROM dbo.group_collaborators
+    WHERE code = 'training_department' AND collaborator_id = ${SqlLiteral(personId)}`));
+  return row != undefined;
+}
+
+export function viewerOf(userId: number): Viewer {
+  return {
+    id: userId,
+    isTrainingDepartment: isTrainingDepartment(userId),
+    subordinates: tools.get_sub_person_ids_by_func_manager_id(userId, "collaborator", true) as number[],
+  };
+}
+
+/** Кто вошёл и какие разделы приложения ему показывать. user — curUser шаблона API. */
+export function currentUser(user: CollaboratorDocumentTopElem): CurrentUser {
+  const viewer = viewerOf(user.id.Value);
+  const isManager = ArrayCount(viewer.subordinates) > 0;
+  const isApprover = isManager || OpenCodeLib<typeof import("./requests")>(
+    "x-local://wt/web/training_requests/lib/requests.js",
+  ).isApproverOfAny(viewer);
+  return {
+    id: String(viewer.id),
+    fullname: user.fullname(),
+    isManager: isManager,
+    isApprover: isApprover,
+    isTrainingDepartment: viewer.isTrainingDepartment,
+  };
+}

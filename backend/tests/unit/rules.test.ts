@@ -1,0 +1,87 @@
+import assert from "node:assert/strict";
+import type { Stage, Status } from "@training/types";
+import { describe, test } from "node:test";
+import { allowedActions, isActionAllowed, stagesOfStatus, stagesWithActions, statusOfStage, type Roles } from "../../src/lib/rules.ts";
+
+const author: Roles = { isAuthor: true, isCurrentApprover: false, isTrainingDepartment: false };
+const approver: Roles = { isAuthor: false, isCurrentApprover: true, isTrainingDepartment: false };
+const training: Roles = { isAuthor: false, isCurrentApprover: false, isTrainingDepartment: true };
+const stranger: Roles = { isAuthor: false, isCurrentApprover: false, isTrainingDepartment: false };
+
+describe("статус по этапу", () => {
+  test("оба согласования — ждёт решения", () => {
+    assert.equal(statusOfStage("boss_approval"), "waiting");
+    assert.equal(statusOfStage("training_approval"), "waiting");
+  });
+
+  test("после согласования отделом обучения — согласована", () => {
+    assert.equal(statusOfStage("payment"), "approved");
+    assert.equal(statusOfStage("in_training"), "approved");
+    assert.equal(statusOfStage("completed"), "approved");
+  });
+
+  test("конечные этапы отказа и отмены", () => {
+    assert.equal(statusOfStage("rejected"), "rejected");
+    assert.equal(statusOfStage("cancelled"), "cancelled");
+  });
+
+  test("фильтр по статусу раскрывается обратно в этапы того же статуса", () => {
+    const stages: Stage[] = ["boss_approval", "training_approval", "payment", "in_training", "completed", "rejected", "cancelled"];
+    const statuses: Status[] = ["waiting", "approved", "rejected", "cancelled"];
+    for (const status of statuses) {
+      assert.deepEqual(
+        stagesOfStatus(status),
+        stages.filter((stage) => statusOfStage(stage) === status),
+      );
+    }
+  });
+
+  test("неизвестный статус в фильтре — ни одного этапа, неизвестный этап — ошибка", () => {
+    assert.deepEqual(stagesOfStatus("unknown"), []);
+    assert.throws(() => statusOfStage("unknown" as Stage));
+  });
+});
+
+describe("доступные действия", () => {
+  test("руководитель согласует или отклоняет на своём этапе", () => {
+    assert.deepEqual(allowedActions("boss_approval", approver), ["boss_approve", "boss_reject"]);
+    assert.deepEqual(allowedActions("training_approval", approver), []);
+  });
+
+  test("отдел обучения ведёт заявку после руководителя", () => {
+    assert.deepEqual(allowedActions("boss_approval", training), []);
+    assert.deepEqual(allowedActions("training_approval", training), ["training_approve", "training_reject"]);
+    assert.deepEqual(allowedActions("payment", training), ["pay"]);
+    assert.deepEqual(allowedActions("in_training", training), ["finish"]);
+    assert.deepEqual(allowedActions("completed", training), []);
+  });
+
+  test("автор отменяет и меняет стоимость только до оплаты", () => {
+    assert.deepEqual(allowedActions("boss_approval", author), ["change_cost", "cancel"]);
+    assert.deepEqual(allowedActions("payment", author), ["change_cost", "cancel"]);
+    assert.deepEqual(allowedActions("in_training", author), []);
+  });
+
+  test("свою заявку согласовать нельзя, даже руководителю и отделу обучения", () => {
+    const authorWhoDecides: Roles = { isAuthor: true, isCurrentApprover: true, isTrainingDepartment: true };
+    assert.deepEqual(allowedActions("boss_approval", authorWhoDecides), ["change_cost", "cancel"]);
+    assert.deepEqual(allowedActions("training_approval", authorWhoDecides), ["change_cost", "cancel"]);
+    assert.deepEqual(allowedActions("in_training", authorWhoDecides), []);
+  });
+
+  test("посторонний ничего не может", () => {
+    assert.deepEqual(allowedActions("boss_approval", stranger), []);
+    assert.equal(isActionAllowed("cancel", "boss_approval", stranger), false);
+  });
+
+  test("«ждут решения» — этапы, где у роли есть действия", () => {
+    assert.deepEqual(stagesWithActions(approver), ["boss_approval"]);
+    assert.deepEqual(stagesWithActions(training), ["training_approval", "payment", "in_training"]);
+    assert.deepEqual(stagesWithActions(stranger), []);
+  });
+
+  test("в конечных этапах действий нет", () => {
+    assert.deepEqual(allowedActions("rejected", author), []);
+    assert.deepEqual(allowedActions("cancelled", training), []);
+  });
+});
