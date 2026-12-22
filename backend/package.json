@@ -1,0 +1,16 @@
+{
+  "name": "training-requests-backend",
+  "version": "1.0.0",
+  "description": "",
+  "scripts": {},
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "private": "true",
+  "devDependencies": {
+    "@training/types": "file:../types",
+    "@wshcmx/cli": "^3.0.0",
+    "@wshcmx/types": "^14.1.0",
+    "typescript": "6.0.3"
+  }
+}
