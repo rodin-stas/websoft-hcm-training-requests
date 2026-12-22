@@ -64,7 +64,7 @@ function customValue(request: RequestDocumentTopElem, name: string): string {
   return String(elem.value.Value);
 }
 
-function setCustomValue(request: RequestDocumentTopElem, name: string, value: string | number): void {
+export function setCustomValue(request: RequestDocumentTopElem, name: string, value: string | number): void {
   request.custom_elems.ObtainChildByKey(name).value.Value = String(value);
 }
 

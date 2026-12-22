@@ -38,6 +38,13 @@ function isTrainingDepartment(personId: number): boolean {
   return row != undefined;
 }
 
+/** Id группы «Отдел обучения» или undefined, если группы нет. */
+export function trainingDepartmentId(): number | undefined {
+  const row = ArrayOptFirstElem(XQuery<{ id: XmlElem<number> }>(`sql:
+    SELECT TOP 1 id FROM dbo.groups WHERE code = 'training_department'`));
+  return (row == undefined ? undefined : row.id.Value);
+}
+
 export function viewerOf(userId: number): Viewer {
   return {
     id: userId,

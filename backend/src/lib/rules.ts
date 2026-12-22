@@ -129,6 +129,27 @@ export function stageAllowsAction(action: AllowedAction, stage: Stage): boolean 
   return allowedActions(stage, author).indexOf(action) != -1 || allowedActions(stage, approvers).indexOf(action) != -1;
 }
 
+/**
+ * Сколько календарных дней назад было workingDays рабочих дней до дня недели weekDay
+ * (0 — воскресенье, 6 — суббота, как WeekDay платформы). Выходные пропускаются, праздники нет.
+ */
+export function calendarDaysBack(weekDay: number, workingDays: number): number {
+  let day = weekDay;
+  let left = workingDays;
+  let back = 0;
+
+  while (left > 0) {
+    back++;
+    day = (day + 6) % 7;
+
+    if (day != 0 && day != 6) {
+      left--;
+    }
+  }
+
+  return back;
+}
+
 /** Для отказа комментарий обязателен. */
 export function isCommentRequired(action: AllowedAction): boolean {
   return action == "boss_reject" || action == "training_reject";

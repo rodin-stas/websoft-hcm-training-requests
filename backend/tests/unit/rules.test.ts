@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import type { Stage, Status } from "@training/types";
 import { describe, test } from "node:test";
-import { allowedActions, stageAllowsAction, stagesOfStatus, stagesWithActions, statusOfStage, type Roles } from "../../src/lib/rules.ts";
+import { allowedActions, calendarDaysBack, stageAllowsAction, stagesOfStatus, stagesWithActions, statusOfStage, type Roles } from "../../src/lib/rules.ts";
 
 const author: Roles = { isAuthor: true, isCurrentApprover: false, isTrainingDepartment: false };
 const approver: Roles = { isAuthor: false, isCurrentApprover: true, isTrainingDepartment: false };
@@ -91,5 +91,23 @@ describe("доступные действия", () => {
   test("в конечных этапах действий нет", () => {
     assert.deepEqual(allowedActions("rejected", author), []);
     assert.deepEqual(allowedActions("cancelled", training), []);
+  });
+});
+
+describe("рабочие дни для напоминаний", () => {
+  // WeekDay платформы: 0 — воскресенье, 6 — суббота.
+  test("три рабочих дня назад: выходные пропускаются", () => {
+    assert.equal(calendarDaysBack(1, 3), 5); // пн → ср прошлой недели
+    assert.equal(calendarDaysBack(3, 3), 5); // ср → пт прошлой недели
+    assert.equal(calendarDaysBack(5, 3), 3); // пт → вт
+  });
+
+  test("запуск в выходной считается от пятницы", () => {
+    assert.equal(calendarDaysBack(6, 3), 3); // сб → ср
+    assert.equal(calendarDaysBack(0, 3), 4); // вс → ср
+  });
+
+  test("один рабочий день назад с понедельника — пятница", () => {
+    assert.equal(calendarDaysBack(1, 1), 3);
   });
 });

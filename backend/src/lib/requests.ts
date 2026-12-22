@@ -74,7 +74,7 @@ function sqlList(values: (string | number)[]): string {
 }
 
 /** Заявка на одном из этапов. Пустой список этапов — ни одной заявки. */
-function stageCondition(stages: Stage[]): string {
+export function stageCondition(stages: Stage[]): string {
   if (stages.length == 0) {
     return "1 = 0";
   }
@@ -157,7 +157,7 @@ export function requestTypeId(): number {
 }
 
 /** Только заявки на внешнее обучение плюс условие. */
-function requestsWhere(condition: string): string {
+export function requestsWhere(condition: string): string {
   return `r.request_type_id = (SELECT id FROM dbo.request_types WHERE code = 'training') AND ${condition}`;
 }
 
