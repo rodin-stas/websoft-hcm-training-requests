@@ -2,10 +2,15 @@
   "name": "training-requests-backend",
   "version": "1.0.0",
   "description": "",
-  "scripts": {},
+  "scripts": {
+    "build": "wshcmx build --retain-non-ascii-characters",
+    "watch": "wshcmx watch --retain-non-ascii-characters",
+    "test": "node --test \"tests/unit/**/*.test.ts\"",
+    "test:api": "node --test \"tests/api/**/*.test.ts\""
+  },
   "author": "",
   "license": "ISC",
-  "type": "commonjs",
+  "type": "module",
   "private": "true",
   "devDependencies": {
     "@training/types": "file:../types",

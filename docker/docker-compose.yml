@@ -37,6 +37,8 @@ services:
       - hcm-data:/WebsoftServer/wt_data
       - hcm-logs:/WebsoftServer/Logs
       - hcm-index:/WebsoftServer/ft-idx
+      # Сборка приложения (npm run build в backend и frontend) сразу видна на стенде
+      - ../build:/WebsoftServer/wt/web/training_requests:ro
     ports:
       - "127.0.0.1:${HCM_PORT}:80"
     depends_on:

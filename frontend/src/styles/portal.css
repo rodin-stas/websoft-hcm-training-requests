@@ -1,0 +1,51 @@
+/*
+ * Раскладка страницы портала под приложение: оно занимает всё окно между шапкой и футером,
+ * страница не прокручивается. Селекторы с body.mode-training_requests не получают префикс
+ * (см. vite.config.ts): класс режима портал ставит только на нашу страницу.
+ */
+body.mode-training_requests #wt-container {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  height: 100dvh;
+}
+
+body.mode-training_requests #content {
+  display: block;
+  flex: 1;
+  min-height: 0;
+  width: auto;
+  margin: 0;
+  padding: 0;
+}
+
+body.mode-training_requests #zone-main,
+body.mode-training_requests .zone-main-wrapper,
+.training-requests-app {
+  display: block;
+  height: 100%;
+}
+
+/* Прокрутка — внутри v-main (scrollable), а не у страницы. */
+.v-application {
+  height: 100%;
+  background: transparent;
+}
+
+.v-application__wrap {
+  min-height: 0;
+}
+
+/*
+ * Портал задаёт полям ввода глобально рамку, тень, фон и размер шрифта
+ * (input[type="text"], textarea). Vuetify эти свойства у своих полей не задаёт, поэтому сбрасываем;
+ * padding остаётся за Vuetify (.v-field__input).
+ */
+.v-field input,
+.v-field textarea {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background-color: transparent;
+  font-size: inherit;
+}

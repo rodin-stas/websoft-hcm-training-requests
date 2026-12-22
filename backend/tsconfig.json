@@ -1,0 +1,21 @@
+{
+  "compilerOptions": {
+    "target": "ES5",
+    "module": "Preserve",
+    "strict": false,
+    "alwaysStrict": false,
+    "noImplicitAny": true,
+    "noEmitOnError": true,
+    "noLib": true,
+    "emitBOM": true,
+    "ignoreDeprecations": "6.0",
+    "rootDir": "src",
+    "outDir": "../build",
+    "types": ["*"],
+    "typeRoots": [
+      "node_modules/@wshcmx/types/lib",
+      "node_modules/@wshcmx/types/lib/xml"
+    ]
+  },
+  "include": ["src/**/*"]
+}
