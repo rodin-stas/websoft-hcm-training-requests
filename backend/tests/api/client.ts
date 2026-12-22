@@ -1,7 +1,7 @@
 // Клиент шаблона API для тестов на стенде. Пользователи и пароль — из backend/scripts/seed_test_data.js.
 // Методы и их параметры типизированы контрактом: опечатка в имени параметра не соберётся.
 import assert from "node:assert/strict";
-import type { ApiAction, ApiMethods, ApiResponse, ErrorCode } from "@training/types";
+import type { ApiAction, ApiError, ApiMethods, ApiResponse, ErrorCode } from "@training/types";
 
 const BASE_URL = process.env.HCM_URL ?? "http://127.0.0.1:8090";
 const PASSWORD = "Test123!";
@@ -58,16 +58,17 @@ export async function expectData<A extends ApiAction>(
   return result.data;
 }
 
-/** Ответ с ошибкой: HTTP-статус и код из контракта. */
+/** Ответ с ошибкой: HTTP-статус и код из контракта. Возвращает ошибку — для проверки полей. */
 export async function expectError(
   response: Response | Promise<Response>,
   status: number,
   code: ErrorCode,
-): Promise<void> {
+): Promise<ApiError> {
   const resolved = await response;
   const result = await parse<unknown>(resolved);
 
   assert.equal(resolved.status, status);
   assert.ok(!result.ok, JSON.stringify(result));
   assert.equal(result.error.code, code);
+  return result.error;
 }

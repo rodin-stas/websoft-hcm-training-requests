@@ -10,7 +10,7 @@
 | `budget_type` | `training` | Внешнее обучение | 7364457328688420928 | тип бюджетов подразделений на внешнее обучение |
 | `budget_period` | `2026` | 2026 год | 7364457904204427743 | календарный год для бюджетов и заявок |
 | `budget_period` | `2027` | 2027 год | 7364457902969254213 | календарный год для бюджетов и заявок |
-| `workflow` | `training_request` | Заявка на внешнее обучение | 7364459713443756170 | 7 этапов и 8 действий; операции запускают `wt/web/training_requests/workflow/<действие>.script.js` |
+| `workflow` | `training_request` | Заявка на внешнее обучение | 7364459713443756170 | 7 этапов и 9 действий. Этап по умолчанию — `boss_approval`, действие по умолчанию — `submit` (подача, скрыто флагом `is_false`). Операция каждого действия запускает `wt/web/training_requests/workflow/action.script.js`. Поле документооборота `reject_comment` — комментарий к отказу |
 | `request_type` | `training` | Внешнее обучение | 7364462346267168438 | тип заявки, документооборот по умолчанию — `training_request` |
 | `custom_web_template` | `training_requests` | Заявки на внешнее обучение | 7364460537012246477 | фронт → `wt/web/training_requests/index.html` |
 | `override_web_template` | `training_requests_body` | (элемент шаблона) | 7364461360503354740 | показывает фронт по адресу `/_wt/training_requests` в основной зоне портала |

@@ -8,6 +8,13 @@
 import type { BudgetInfo } from "@training/types";
 import type { Viewer } from "./access";
 
+type Requests = typeof import("./requests");
+
+/** Библиотека приложения из lib/ по имени файла. */
+function lib<T>(name: string): T {
+  return OpenCodeLib<T>("x-local://wt/web/training_requests/lib/" + name + ".js");
+}
+
 /** Результат резерва: ok или код ошибки контракта API. */
 export type ReserveResult = "ok" | "no_budget" | "budget_exceeded";
 
@@ -115,8 +122,7 @@ export function budgetsForUser(viewer: Viewer, year: number): BudgetInfo[] {
     return budgetRows(yearCondition);
   }
 
-  const requestsLib = OpenCodeLib<typeof import("./requests")>("x-local://wt/web/training_requests/lib/requests.js");
-  const persons = ArrayUnion(viewer.subordinates, requestsLib.awaitingAuthors(viewer)) as number[];
+  const persons = ArrayUnion(viewer.subordinates, lib<Requests>("requests").awaitingAuthors(viewer)) as number[];
   const costCenters: number[] = [];
   let costCenterId: number | undefined;
   let i: number;

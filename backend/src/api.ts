@@ -8,6 +8,7 @@
 // curUserID и curUser задаёт платформа до запуска кода шаблона: без входа сюда не попасть.
 
 import type {
+  AllowedAction,
   ApiAction,
   ApiError,
   ApiMethods,
@@ -15,7 +16,10 @@ import type {
   ErrorCode,
   FieldErrors,
   ListScope,
+  RequestDetails,
+  RequestInput,
   Status,
+  WorkflowAction,
 } from "@training/types";
 import type { Viewer } from "./lib/access";
 
@@ -23,6 +27,8 @@ type Access = typeof import("./lib/access");
 type Budget = typeof import("./lib/budget");
 type Log = typeof import("./lib/log");
 type Requests = typeof import("./lib/requests");
+type Rules = typeof import("./lib/rules");
+type Workflow = typeof import("./lib/workflow");
 
 /** Ответ шаблона: HTTP-статус и тело по контракту. */
 interface Reply {
@@ -30,22 +36,33 @@ interface Reply {
   body: ApiResponse<unknown>;
 }
 
-/**
- * Готовые методы и их метод HTTP. Тип связан с контрактом: опечатка в имени или GET вместо POST
- * не соберётся. Когда будут готовы все методы, «?» убрать — тогда сборка потребует полный список.
- */
-const HTTP_METHODS: { [A in ApiAction]?: ApiMethods[A]["method"] } = {
+/** Методы и их метод HTTP. Тип связан с контрактом: пропущенный метод или GET вместо POST не соберётся. */
+const HTTP_METHODS: { [A in ApiAction]: ApiMethods[A]["method"] } = {
   me: "GET",
   list: "GET",
   get: "GET",
+  history: "GET",
   budget: "GET",
+  create: "POST",
+  update: "POST",
+  action: "POST",
 };
 
 // Допустимые значения параметров списка. Record по типу из контракта: новое значение в контракте
 // без правки здесь не соберётся.
 const LIST_SCOPES: Record<ListScope, true> = { my: true, pending: true, decided: true, all: true };
 const STATUSES: Record<Status, true> = { waiting: true, approved: true, rejected: true, cancelled: true };
+const WORKFLOW_ACTIONS: Record<WorkflowAction, true> = {
+  boss_approve: true,
+  boss_reject: true,
+  training_approve: true,
+  training_reject: true,
+  pay: true,
+  finish: true,
+  cancel: true,
+};
 
+/** Библиотека приложения из lib/ по имени файла. */
 function lib<T>(name: string): T {
   return OpenCodeLib<T>("x-local://wt/web/training_requests/lib/" + name + ".js");
 }
@@ -66,6 +83,22 @@ function httpStatus(code: ErrorCode): number {
       return 409;
     default:
       return 500;
+  }
+}
+
+/** Текст для пользователя к коду ошибки, который вернули библиотеки. */
+function errorMessage(code: ErrorCode): string {
+  switch (code) {
+    case "wrong_stage":
+      return "Заявка уже на другом этапе: обновите страницу";
+    case "budget_exceeded":
+      return "Согласование превысит остаток бюджета подразделения на год";
+    case "no_budget":
+      return "На подразделение сотрудника и год обучения бюджет не заведён";
+    case "no_manager":
+      return "У сотрудника нет непосредственного руководителя";
+    default:
+      return "Ошибка сервера, подробности в журнале training_requests";
   }
 }
 
@@ -120,20 +153,145 @@ function listRequests(viewer: Viewer): Reply {
   }, viewer));
 }
 
-function getRequest(viewer: Viewer): Reply {
-  const id = OptInt(queryParam("id"), 0);
+/** Тело POST-запроса как объект. Неверный JSON платформа разбирает в пустой объект: дальше это ошибки полей. */
+function body(): object {
+  return tools.read_object(Request.Body);
+}
 
-  if (id <= 0) {
+/** Строковое поле тела без пробелов по краям; нет поля — пустая строка. */
+function bodyText(data: object, name: string): string {
+  return Trim(String(data.GetOptProperty(name, "")));
+}
+
+/** Заявка, видимая пользователю, или ответ с ошибкой. id приходит строкой (контракт) или числом. */
+function visibleRequest(id: unknown, viewer: Viewer): RequestDetails | Reply {
+  const requestId = OptInt(id, 0);
+
+  if (requestId <= 0) {
     return failure("validation", "Не указан id заявки");
   }
 
-  const result = lib<Requests>("requests").details(id, viewer);
+  const details = lib<Requests>("requests").details(requestId, viewer);
 
-  if (result == undefined) {
+  if (details == undefined) {
     return failure("not_found", "Заявка не найдена");
   }
 
-  return success(result);
+  return details;
+}
+
+function isReply(value: RequestDetails | Reply): value is Reply {
+  return value.GetOptProperty("body") != undefined;
+}
+
+/** Может ли пользователь выполнить действие; если нет — почему: не его действие или этап уже другой. */
+function refusal(details: RequestDetails, action: AllowedAction): Reply | undefined {
+  if (details.allowedActions.indexOf(action) != -1) {
+    return undefined;
+  }
+
+  if (lib<Rules>("rules").stageAllowsAction(action, details.stage)) {
+    return failure("forbidden", "Это действие с заявкой вам недоступно");
+  }
+
+  return failure("wrong_stage", errorMessage("wrong_stage"));
+}
+
+function getRequest(id: unknown, viewer: Viewer): Reply {
+  const details = visibleRequest(id, viewer);
+  return (isReply(details) ? details : success(details));
+}
+
+function history(viewer: Viewer): Reply {
+  const details = visibleRequest(queryParam("id"), viewer);
+
+  if (isReply(details)) {
+    return details;
+  }
+
+  return success(lib<Workflow>("workflow").history(OptInt(details.id, 0)));
+}
+
+/** Ответ после действия: свежая карточка заявки или ошибка документооборота. */
+function afterAction(error: ErrorCode | "", requestId: number, viewer: Viewer): Reply {
+  if (error != "") {
+    return failure(error, errorMessage(error));
+  }
+
+  return getRequest(requestId, viewer);
+}
+
+/** Подать заявку. Этап, согласующего и год бюджета ставит документооборот (действие submit). */
+function createRequest(viewer: Viewer): Reply {
+  const data = body();
+  // Все поля есть в объекте, пусть и пустые: validateInput читает каждое.
+  const input: RequestInput = {
+    trainingName: bodyText(data, "trainingName"),
+    provider: bodyText(data, "provider"),
+    cost: OptReal(data.GetOptProperty("cost")),
+    startDate: bodyText(data, "startDate"),
+    finishDate: bodyText(data, "finishDate"),
+  };
+  const fields = lib<Requests>("requests").validateInput(input);
+
+  if (fields != undefined) {
+    return failure("validation", "Проверьте поля заявки", fields);
+  }
+
+  const created = lib<Workflow>("workflow").create(input, curUser);
+  return afterAction(created.error, created.id, viewer);
+}
+
+/**
+ * Выполнить действие над видимой заявкой: права, комментарий к отказу, документооборот, свежая карточка в ответ.
+ * cost — новая стоимость для change_cost, для остальных действий 0.
+ */
+function perform(data: object, action: AllowedAction, cost: number, viewer: Viewer): Reply {
+  const details = visibleRequest(data.GetOptProperty("id"), viewer);
+
+  if (isReply(details)) {
+    return details;
+  }
+
+  const refused = refusal(details, action);
+
+  if (refused != undefined) {
+    return refused;
+  }
+
+  const comment = bodyText(data, "comment");
+
+  if (lib<Rules>("rules").isCommentRequired(action) && IsEmptyValue(comment)) {
+    return failure("validation", "Укажите причину отказа");
+  }
+
+  const requestId = OptInt(details.id, 0);
+  return afterAction(lib<Workflow>("workflow").act(requestId, action, comment, cost, curUser), requestId, viewer);
+}
+
+/** Изменить стоимость: только автор и только до оплаты. После согласования заявка уходит на согласование заново. */
+function updateRequest(viewer: Viewer): Reply {
+  const data = body();
+  const cost = OptReal(data.GetOptProperty("cost"));
+  const costError = lib<Requests>("requests").costError(cost);
+
+  if (costError != undefined) {
+    return failure("validation", "Проверьте поля заявки", { cost: costError });
+  }
+
+  return perform(data, "change_cost", cost as number, viewer);
+}
+
+/** Действие документооборота над заявкой. */
+function requestAction(viewer: Viewer): Reply {
+  const data = body();
+  const action = bodyText(data, "action");
+
+  if (WORKFLOW_ACTIONS.GetOptProperty(action) == undefined) {
+    return failure("validation", "Неизвестное действие: " + action);
+  }
+
+  return perform(data, action as WorkflowAction, 0, viewer);
 }
 
 function budgets(viewer: Viewer): Reply {
@@ -160,9 +318,17 @@ function dispatch(action: string): Reply {
     case "list":
       return listRequests(viewer);
     case "get":
-      return getRequest(viewer);
+      return getRequest(queryParam("id"), viewer);
+    case "history":
+      return history(viewer);
     case "budget":
       return budgets(viewer);
+    case "create":
+      return createRequest(viewer);
+    case "update":
+      return updateRequest(viewer);
+    case "action":
+      return requestAction(viewer);
     default:
       // Метод есть в HTTP_METHODS, но обработчика нет: ошибка в этом файле, а не в запросе.
       return failure("internal", "Нет обработчика метода " + action);
@@ -178,7 +344,7 @@ function main(): void {
   } catch (err) {
     // Текст исключения может содержать SQL и пути на сервере: пользователю он не нужен, он — в журнал.
     lib<Log>("log").error("Ошибка метода API", { action: action, user: String(curUserID), error: String(err) });
-    reply = failure("internal", "Ошибка сервера, подробности в журнале training_requests");
+    reply = failure("internal", errorMessage("internal"));
   }
 
   Request.RespContentType = "application/json";

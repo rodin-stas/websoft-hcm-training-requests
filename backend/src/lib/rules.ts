@@ -1,6 +1,6 @@
 // Правила заявки: статусы и кто что может сделать. Платформенных функций здесь нет,
 // поэтому правила проверяют юнит-тесты в Node, а на сервере их подключают через OpenCodeLib.
-import type { AllowedAction, Stage, Status, WorkflowAction } from "@training/types";
+import type { AllowedAction, Stage, Status } from "@training/types";
 
 /** Кем пользователь приходится заявке. */
 export interface Roles {
@@ -118,12 +118,18 @@ export function stagesWithActions(roles: Roles): Stage[] {
   return stages;
 }
 
-/** Разрешено ли действие: этот же ответ проверяют скрипты документооборота перед тем, как что-то менять. */
-export function isActionAllowed(action: AllowedAction, stage: Stage, roles: Roles): boolean {
-  return allowedActions(stage, roles).indexOf(action) != -1;
+/**
+ * Бывает ли действие на этом этапе у кого-нибудь. Так API отличает «не ваше действие» (forbidden)
+ * от «заявка уже на другом этапе» (wrong_stage), а документооборот не выполняет действие на чужом этапе.
+ */
+export function stageAllowsAction(action: AllowedAction, stage: Stage): boolean {
+  // Автор и все согласующие разом: у автора свои действия, у остальных ролей — свои.
+  const author: Roles = { isAuthor: true, isCurrentApprover: false, isTrainingDepartment: false };
+  const approvers: Roles = { isAuthor: false, isCurrentApprover: true, isTrainingDepartment: true };
+  return allowedActions(stage, author).indexOf(action) != -1 || allowedActions(stage, approvers).indexOf(action) != -1;
 }
 
 /** Для отказа комментарий обязателен. */
-export function isCommentRequired(action: WorkflowAction): boolean {
+export function isCommentRequired(action: AllowedAction): boolean {
   return action == "boss_reject" || action == "training_reject";
 }

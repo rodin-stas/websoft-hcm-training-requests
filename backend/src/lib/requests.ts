@@ -55,9 +55,9 @@ interface ItemRow {
 
 type Rules = typeof import("./rules");
 
-/** Правила заявки (без платформы): статусы и доступные действия. */
-function rulesLib(): Rules {
-  return OpenCodeLib<Rules>("x-local://wt/web/training_requests/lib/rules.js");
+/** Библиотека приложения из lib/ по имени файла. */
+function lib<T>(name: string): T {
+  return OpenCodeLib<T>("x-local://wt/web/training_requests/lib/" + name + ".js");
 }
 
 /**
@@ -144,6 +144,18 @@ function visibleCondition(viewer: Viewer, rules: Rules): string {
   )`;
 }
 
+/** Id типа заявки «Внешнее обучение»: тот же тип, по которому requestsWhere отбирает заявки. */
+export function requestTypeId(): number {
+  const row = ArrayOptFirstElem(XQuery<{ id: XmlElem<number> }>(`sql:
+    SELECT TOP 1 id FROM dbo.request_types WHERE code = 'training'`));
+
+  if (row == undefined) {
+    throw "Не найден тип заявки с кодом training: проверьте настройку стенда";
+  }
+
+  return row.id.Value;
+}
+
 /** Только заявки на внешнее обучение плюс условие. */
 function requestsWhere(condition: string): string {
   return `r.request_type_id = (SELECT id FROM dbo.request_types WHERE code = 'training') AND ${condition}`;
@@ -191,7 +203,7 @@ export function awaitingAuthors(viewer: Viewer): number[] {
   const rows = ArraySelectAll(XQuery<{ person_id: XmlElem<number> }>(`sql:
     ${declareViewer(viewer)}
     SELECT DISTINCT r.person_id FROM dbo.requests r
-    WHERE ${requestsWhere(awaitingApproverCondition(rulesLib()))}`));
+    WHERE ${requestsWhere(awaitingApproverCondition(lib<Rules>("rules")))}`));
   return ArrayExtract(rows, "This.person_id.Value") as number[];
 }
 
@@ -255,7 +267,7 @@ function normalizePaging(query: ListQuery): { page: number; pageSize: number } {
  * SQL Server прочитать и отсортировать все подходящие заявки даже ради первой страницы.
  */
 export function list(query: ListQuery, viewer: Viewer): ListResult {
-  const rules = rulesLib();
+  const rules = lib<Rules>("rules");
   const paging = normalizePaging(query);
   const offset = (paging.page - 1) * paging.pageSize;
   const conditions: string[] = [scopeCondition(query.scope, viewer, rules)];
@@ -298,7 +310,7 @@ export function list(query: ListQuery, viewer: Viewer): ListResult {
  * или пользователю её не видно (для него это одно и то же).
  */
 export function details(requestId: number, viewer: Viewer): RequestDetails | undefined {
-  const rules = rulesLib();
+  const rules = lib<Rules>("rules");
   const where = requestsWhere(`r.id = ${SqlLiteral(requestId)} AND ${visibleCondition(viewer, rules)}`);
   const row = ArrayOptFirstElem(itemRows(where, viewer, 0, 1));
 
@@ -313,6 +325,15 @@ export function details(requestId: number, viewer: Viewer): RequestDetails | und
     isTrainingDepartment: viewer.isTrainingDepartment,
   });
   return result;
+}
+
+/** Ошибка стоимости для пользователя или undefined. Стоимость приходит числом (OptReal), неразобранная — undefined. */
+export function costError(cost: number | undefined): string | undefined {
+  if (cost == undefined || !(cost > 0)) {
+    return "Стоимость должна быть больше нуля";
+  }
+
+  return undefined;
 }
 
 /**
@@ -336,8 +357,10 @@ export function validateInput(input: Partial<RequestInput>): FieldErrors | undef
     hasErrors = true;
   }
 
-  if (input.cost == undefined || !(input.cost > 0)) {
-    errors.cost = "Стоимость должна быть больше нуля";
+  const costText = costError(input.cost);
+
+  if (costText != undefined) {
+    errors.cost = costText;
     hasErrors = true;
   }
 

@@ -2,6 +2,13 @@
 // коробочными функциями tools по функциональным руководителям из карточки сотрудника.
 import type { CurrentUser } from "@training/types";
 
+type Requests = typeof import("./requests");
+
+/** Библиотека приложения из lib/ по имени файла. */
+function lib<T>(name: string): T {
+  return OpenCodeLib<T>("x-local://wt/web/training_requests/lib/" + name + ".js");
+}
+
 /** Пользователь и его права: от них зависят видимые заявки, действия и бюджеты. Считается раз на запрос. */
 export interface Viewer {
   /** Числом: только внутри сервера, для SQL и сравнений. В ответ API id уходит строкой (см. CurrentUser). */
@@ -42,9 +49,7 @@ export function viewerOf(userId: number): Viewer {
 /** Кто вошёл и какие разделы приложения ему показывать. user — curUser шаблона API, viewer — его права. */
 export function currentUser(user: CollaboratorDocumentTopElem, viewer: Viewer): CurrentUser {
   const isManager = ArrayCount(viewer.subordinates) > 0;
-  const isApprover = isManager || OpenCodeLib<typeof import("./requests")>(
-    "x-local://wt/web/training_requests/lib/requests.js",
-  ).isApproverOfAny(viewer);
+  const isApprover = isManager || lib<Requests>("requests").isApproverOfAny(viewer);
   return {
     id: String(viewer.id),
     fullname: user.fullname(),

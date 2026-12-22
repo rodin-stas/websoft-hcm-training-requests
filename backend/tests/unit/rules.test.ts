@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import type { Stage, Status } from "@training/types";
 import { describe, test } from "node:test";
-import { allowedActions, isActionAllowed, stagesOfStatus, stagesWithActions, statusOfStage, type Roles } from "../../src/lib/rules.ts";
+import { allowedActions, stageAllowsAction, stagesOfStatus, stagesWithActions, statusOfStage, type Roles } from "../../src/lib/rules.ts";
 
 const author: Roles = { isAuthor: true, isCurrentApprover: false, isTrainingDepartment: false };
 const approver: Roles = { isAuthor: false, isCurrentApprover: true, isTrainingDepartment: false };
@@ -72,7 +72,14 @@ describe("доступные действия", () => {
 
   test("посторонний ничего не может", () => {
     assert.deepEqual(allowedActions("boss_approval", stranger), []);
-    assert.equal(isActionAllowed("cancel", "boss_approval", stranger), false);
+  });
+
+  test("действие на этапе бывает у кого-то — иначе заявка уже на другом этапе", () => {
+    assert.equal(stageAllowsAction("boss_approve", "boss_approval"), true);
+    assert.equal(stageAllowsAction("cancel", "payment"), true);
+    assert.equal(stageAllowsAction("boss_approve", "training_approval"), false);
+    assert.equal(stageAllowsAction("cancel", "in_training"), false);
+    assert.equal(stageAllowsAction("finish", "completed"), false);
   });
 
   test("«ждут решения» — этапы, где у роли есть действия", () => {
