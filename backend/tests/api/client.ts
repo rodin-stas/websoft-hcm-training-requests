@@ -1,10 +1,22 @@
-// Клиент шаблона API для тестов на стенде. Пользователи и пароль — из backend/scripts/seed_test_data.js.
+// Клиент шаблона API для тестов на стенде. Пользователи — из backend/scripts/seed_test_data.js,
+// их пароль — TEST_PASSWORD в .env в корне репозитория (образец — .env.example).
 // Методы и их параметры типизированы контрактом: опечатка в имени параметра не соберётся.
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import type { ApiAction, ApiError, ApiMethods, ApiResponse, ErrorCode } from "@training/types";
 
+const ENV_FILE = new URL("../../../.env", import.meta.url);
+
+if (existsSync(ENV_FILE)) {
+  process.loadEnvFile(ENV_FILE);
+}
+
 const BASE_URL = process.env.HCM_URL ?? "http://127.0.0.1:8090";
-const PASSWORD = "Test123!";
+const PASSWORD = process.env.TEST_PASSWORD ?? "";
+
+if (PASSWORD === "") {
+  throw new Error("Не задан пароль тестовых пользователей: TEST_PASSWORD в .env в корне репозитория (см. .env.example)");
+}
 
 /** Параметры метода чтения; у методов изменения их нет, у них тело. */
 type Params<A extends ApiAction> = ApiMethods[A] extends { params: infer P } ? P : never;

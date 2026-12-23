@@ -1,10 +1,22 @@
+import { existsSync } from "node:fs";
 import type { Browser, BrowserContext, Page } from "@playwright/test";
 import type { ApiMethods, ApiResponse } from "@training/types";
 import { API_URL } from "../src/api/client";
 
-// Пользователи и пароль — из backend/scripts/seed_test_data.js. Входим через Basic-авторизацию:
-// заголовок уходит с каждым запросом, форма входа портала не нужна.
-const PASSWORD = "Test123!";
+// Пользователи — из backend/scripts/seed_test_data.js, их пароль — TEST_PASSWORD в .env в корне
+// репозитория (образец — .env.example). Входим через Basic-авторизацию: заголовок уходит
+// с каждым запросом, форма входа портала не нужна.
+const ENV_FILE = new URL("../../.env", import.meta.url);
+
+if (existsSync(ENV_FILE)) {
+  process.loadEnvFile(ENV_FILE);
+}
+
+const PASSWORD = process.env.TEST_PASSWORD ?? "";
+
+if (PASSWORD === "") {
+  throw new Error("Не задан пароль тестовых пользователей: TEST_PASSWORD в .env в корне репозитория (см. .env.example)");
+}
 
 export const BASE_URL = process.env.HCM_URL ?? "http://127.0.0.1:8090";
 
