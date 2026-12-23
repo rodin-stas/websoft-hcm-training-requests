@@ -69,7 +69,7 @@ function declareViewer(viewer: Viewer): string {
 }
 
 /** Список значений для IN (...). */
-function sqlList(values: (string | number)[]): string {
+export function sqlList(values: (string | number)[]): string {
   return ArrayMerge(values, "SqlLiteral(This)", ", ");
 }
 
@@ -94,7 +94,7 @@ function viewerIn(column: "workflow_person_id" | "workflow_main_person_id"): str
 /** Ждёт решения пользователя как руководителя: он текущий согласующий на этапе руководителя. */
 function awaitingApproverCondition(rules: Rules): string {
   return `(
-    ${stageCondition(rules.stagesWithActions({ isAuthor: false, isCurrentApprover: true, isTrainingDepartment: false }))}
+    ${stageCondition(rules.managerStages())}
     AND ${viewerIn("workflow_main_person_id")} = 1
   )`;
 }
@@ -110,7 +110,7 @@ function scopeCondition(scope: ListScope, viewer: Viewer, rules: Rules): string 
     let decide = awaitingApproverCondition(rules);
 
     if (viewer.isTrainingDepartment) {
-      decide = `(${decide} OR ${stageCondition(rules.stagesWithActions({ isAuthor: false, isCurrentApprover: false, isTrainingDepartment: true }))})`;
+      decide = `(${decide} OR ${stageCondition(rules.trainingStages())})`;
     }
 
     // Свою заявку не согласуешь (правило 3), кем бы ни был в ней.
@@ -277,7 +277,7 @@ export function list(query: ListQuery, viewer: Viewer): ListResult {
     conditions.push(stageCondition(rules.stagesOfStatus(query.status)));
   }
 
-  if (!(tools_library.string_is_null_or_empty(query.search) as boolean)) {
+  if (!IsEmptyValue(query.search)) {
     // Поиск по части ФИО сотрудника; символы шаблона LIKE экранируются.
     escaped = StrReplace(StrReplace(StrReplace(Trim(query.search), "[", "[[]"), "%", "[%]"), "_", "[_]");
     conditions.push(`r.person_fullname LIKE ${SqlLiteral("%" + escaped + "%")}`);
@@ -347,12 +347,12 @@ export function validateInput(input: Partial<RequestInput>): FieldErrors | undef
   const startDate = OptDate(input.startDate);
   const finishDate = OptDate(input.finishDate);
 
-  if (tools_library.string_is_null_or_empty(input.trainingName as string) as boolean) {
+  if (IsEmptyValue(input.trainingName as string)) {
     errors.trainingName = "Укажите название обучения";
     hasErrors = true;
   }
 
-  if (tools_library.string_is_null_or_empty(input.provider as string) as boolean) {
+  if (IsEmptyValue(input.provider as string)) {
     errors.provider = "Укажите провайдера";
     hasErrors = true;
   }

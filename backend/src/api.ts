@@ -29,6 +29,7 @@ type Log = typeof import("./lib/log");
 type Requests = typeof import("./lib/requests");
 type Rules = typeof import("./lib/rules");
 type Workflow = typeof import("./lib/workflow");
+type ActionResult = import("./lib/workflow").ActionResult;
 
 /** Ответ шаблона: HTTP-статус и тело по контракту. */
 interface Reply {
@@ -131,6 +132,17 @@ function queryParam(name: string): string {
   return String(Request.Query.GetOptProperty(StrLowerCase(name), ""));
 }
 
+/**
+ * Тело методов изменения — только JSON с заголовком Content-Type: application/json. Чужой сайт может
+ * отправить POST с куками пользователя лишь как форму или text/plain: с таким заголовком браузер
+ * сначала спросит разрешение (CORS), и запрос не уйдёт. Так закрыт межсайтовый вызов действий (CSRF).
+ * Заголовок ищем как есть и в нижнем регистре: платформа отдаёт имена заголовков в том виде, как их прислали.
+ */
+function isJsonBody(): boolean {
+  const contentType = Request.Header.GetOptProperty("Content-Type", Request.Header.GetOptProperty("content-type", ""));
+  return StrBegins(String(contentType), "application/json", true);
+}
+
 function listRequests(viewer: Viewer): Reply {
   const scope = queryParam("scope");
   const status = queryParam("status");
@@ -213,7 +225,7 @@ function history(viewer: Viewer): Reply {
 }
 
 /** Ответ после действия: свежая карточка заявки или ошибка документооборота. */
-function afterAction(error: ErrorCode | "", requestId: number, viewer: Viewer): Reply {
+function afterAction(error: ActionResult, requestId: number, viewer: Viewer): Reply {
   if (error != "") {
     return failure(error, errorMessage(error));
   }
@@ -308,6 +320,10 @@ function dispatch(action: string): Reply {
 
   if (Request.Method != expected) {
     return failure("validation", "Метод " + action + " вызывается через " + expected);
+  }
+
+  if (expected == "POST" && !isJsonBody()) {
+    return failure("validation", "Тело метода " + action + " передаётся в JSON с Content-Type: application/json");
   }
 
   const viewer = lib<Access>("access").viewerOf(curUserID);

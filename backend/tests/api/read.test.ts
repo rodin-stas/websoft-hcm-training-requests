@@ -31,6 +31,13 @@ describe("me", parallel, () => {
 
     assert.equal(me.isTrainingDepartment, true);
   });
+
+  test("сотрудник отдела обучения без подчинённых видит «Согласование»", async () => {
+    const me = await expectData<"me">(apiGet("training1", "me"));
+
+    assert.equal(me.isManager, false);
+    assert.equal(me.isApprover, true);
+  });
 });
 
 describe("list", parallel, () => {

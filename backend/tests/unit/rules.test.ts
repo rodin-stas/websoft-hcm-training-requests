@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import type { Stage, Status } from "@training/types";
 import { describe, test } from "node:test";
-import { allowedActions, calendarDaysBack, stageAllowsAction, stagesOfStatus, stagesWithActions, statusOfStage, type Roles } from "../../src/lib/rules.ts";
+import { allowedActions, calendarDaysBack, isCommentRequired, moneyOf, managerStages, stageAllowsAction, stagesOfStatus, statusOfStage, trainingStages, transitionOf, type Roles } from "../../src/lib/rules.ts";
 
 const author: Roles = { isAuthor: true, isCurrentApprover: false, isTrainingDepartment: false };
 const approver: Roles = { isAuthor: false, isCurrentApprover: true, isTrainingDepartment: false };
@@ -83,14 +83,44 @@ describe("доступные действия", () => {
   });
 
   test("«ждут решения» — этапы, где у роли есть действия", () => {
-    assert.deepEqual(stagesWithActions(approver), ["boss_approval"]);
-    assert.deepEqual(stagesWithActions(training), ["training_approval", "payment", "in_training"]);
-    assert.deepEqual(stagesWithActions(stranger), []);
+    assert.deepEqual(managerStages(), ["boss_approval"]);
+    assert.deepEqual(trainingStages(), ["training_approval", "payment", "in_training"]);
   });
 
   test("в конечных этапах действий нет", () => {
     assert.deepEqual(allowedActions("rejected", author), []);
     assert.deepEqual(allowedActions("cancelled", training), []);
+  });
+});
+
+describe("переходы", () => {
+  test("путь согласования: руководитель → отдел обучения → оплата → обучение → завершена", () => {
+    assert.equal(transitionOf("boss_approve")?.to, "training_approval");
+    assert.equal(transitionOf("training_approve")?.to, "payment");
+    assert.equal(transitionOf("pay")?.to, "in_training");
+    assert.equal(transitionOf("finish")?.to, "completed");
+  });
+
+  test("отказы с комментарием, отмена и изменение стоимости — без", () => {
+    assert.equal(isCommentRequired("boss_reject"), true);
+    assert.equal(isCommentRequired("training_reject"), true);
+    assert.equal(isCommentRequired("cancel"), false);
+    assert.equal(isCommentRequired("change_cost"), false);
+  });
+
+  test("деньги следуют за этапом: резерв после руководителя, списание после оплаты, иначе не числятся", () => {
+    assert.equal(moneyOf("boss_approval"), "none");
+    assert.equal(moneyOf("training_approval"), "reserved");
+    assert.equal(moneyOf("payment"), "reserved");
+    assert.equal(moneyOf("in_training"), "charged");
+    assert.equal(moneyOf("completed"), "charged");
+    assert.equal(moneyOf("rejected"), "none");
+    assert.equal(moneyOf("cancelled"), "none");
+  });
+
+  test("подачи в таблице нет: её выполняет платформа", () => {
+    assert.equal(transitionOf("submit"), undefined);
+    assert.equal(isCommentRequired("submit"), false);
   });
 });
 

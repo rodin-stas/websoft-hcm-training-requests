@@ -56,7 +56,8 @@ export function viewerOf(userId: number): Viewer {
 /** Кто вошёл и какие разделы приложения ему показывать. user — curUser шаблона API, viewer — его права. */
 export function currentUser(user: CollaboratorDocumentTopElem, viewer: Viewer): CurrentUser {
   const isManager = ArrayCount(viewer.subordinates) > 0;
-  const isApprover = isManager || lib<Requests>("requests").isApproverOfAny(viewer);
+  // Запрос по заявкам — только если раздел не положен по роли.
+  const isApprover = isManager || viewer.isTrainingDepartment || lib<Requests>("requests").isApproverOfAny(viewer);
   return {
     id: String(viewer.id),
     fullname: user.fullname(),

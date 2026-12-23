@@ -36,9 +36,18 @@ export function apiGet<A extends ApiAction>(
   return fetch(apiUrl(action, params), { headers: authHeader(user) });
 }
 
-/** Метод изменения: тело в JSON. */
-export function apiPost(user: TestUser, action: ApiAction, body: unknown): Promise<Response> {
-  return fetch(apiUrl(action), { method: "POST", headers: authHeader(user), body: JSON.stringify(body) });
+/** Метод изменения: тело в JSON с заголовком Content-Type. Другой тип — как чужой сайт, API его отклонит. */
+export function apiPost(
+  user: TestUser,
+  action: ApiAction,
+  body: unknown,
+  contentType = "application/json",
+): Promise<Response> {
+  return fetch(apiUrl(action), {
+    method: "POST",
+    headers: { ...authHeader(user), "Content-Type": contentType },
+    body: JSON.stringify(body),
+  });
 }
 
 async function parse<T>(response: Response): Promise<ApiResponse<T>> {

@@ -68,120 +68,94 @@ export function setCustomValue(request: RequestDocumentTopElem, name: string, va
   request.custom_elems.ObtainChildByKey(name).value.Value = String(value);
 }
 
-/** Снять отметку «текущий согласующий» со всех: сами согласующие остаются в заявке. */
-function clearCurrentApprovers(request: RequestDocumentTopElem): void {
+/**
+ * Перевести заявку на этап. Текущие согласующие перестают быть текущими: кто решал, остаётся в
+ * согласующих — так заявка попадает ему в «Решал я»; кто так и не решал (заявку отменили или за него
+ * решил другой), из согласующих убирается. decider — кто решил сейчас (его записи в истории ещё нет),
+ * null — никто (отмена автором, передача руководителю).
+ */
+function decide(request: RequestDocumentTopElem, decider: Actor, stage: Stage): void {
+  // Обе проверки: в SP-XML null != undefined, а платформа передаёт curUser = null.
+  const deciderId = (decider != null && decider != undefined ? decider.id.Value : 0);
   const matchings = ArraySelectAll(request.workflow_matchings);
   let i: number;
 
   for (i = 0; i < matchings.length; i++) {
-    matchings[i].is_main.Value = false;
+    if (matchings[i].is_main.Value != true) {
+      continue;
+    }
+
+    if (
+      matchings[i].person_id.Value != deciderId
+      && ArrayOptFindByKey(request.workflow_log_entrys, matchings[i].person_id.Value, "person_id") == undefined
+    ) {
+      matchings[i].Delete();
+    } else {
+      matchings[i].is_main.Value = false;
+    }
   }
-}
 
-/**
- * Перевести заявку на этап. Тот, кто решал, остаётся в согласующих без отметки «текущий» —
- * так заявка попадает ему в «Решал я». decider = null — никого не добавлять (отмена автором).
- */
-function decide(request: RequestDocumentTopElem, decider: Actor, stage: Stage): ActionResult {
-  clearCurrentApprovers(request);
-
-  // Обе проверки: в SP-XML null != undefined, а платформа передаёт curUser = null.
-  if (decider != null && decider != undefined) {
-    request.workflow_matchings.ObtainChildByKey(decider.id.Value, "person_id");
+  if (deciderId != 0) {
+    request.workflow_matchings.ObtainChildByKey(deciderId, "person_id");
   }
 
   request.workflow_state.Value = stage;
-  return "";
-}
-
-/** Отдать заявку на решение непосредственному руководителю автора (правило 3). */
-function toManager(request: RequestDocumentTopElem): ActionResult {
-  const managerId = lib<Access>("access").managerOf(request.person_id.Value);
-
-  if (managerId == undefined) {
-    return "no_manager";
-  }
-
-  clearCurrentApprovers(request);
-  request.workflow_matchings.ObtainChildByKey(managerId, "person_id").is_main.Value = true;
-  request.workflow_state.Value = "boss_approval";
-  return "";
 }
 
 /**
- * Согласование руководителем: резерв в бюджете года даты начала (правило 1), сумма согласованных
- * не превышает лимит (правило 2). Период ищется здесь, а не при подаче: заявку можно подать
- * раньше, чем заведут бюджет на её год.
+ * Действие над заявкой — переход из таблицы rules. Перехода нет только у подачи (прочие коды run()
+ * уже отсёк): она отдаёт заявку руководителю. Изменение стоимости после согласования тоже возвращает
+ * заявку руководителю (новую стоимость act() уже записал), на этапе руководителя этап не меняет.
+ *
+ * Сначала всё, что может прервать действие (нет руководителя, нет бюджета, превышен лимит), и только
+ * потом этап: при отказе документ остаётся как был — и в API, и в карточке HCM.
+ * Деньги следуют за этапом (rules.moneyOf): резерв с проверкой лимита, списание или возврат.
  */
-function bossApprove(request: RequestDocumentTopElem, actor: Actor): ActionResult {
-  const budget = lib<Budget>("budget");
-  const startDate = OptDate(customValue(request, "start_date"));
-  const periodId = (startDate == undefined ? undefined : budget.periodOfYear(Year(startDate)));
-
-  if (periodId == undefined) {
-    return "no_budget";
-  }
-
-  request.budget_period_id.Value = periodId;
-  const reserved = budget.reserve(request, OptReal(customValue(request, "cost"), 0));
-
-  if (reserved != "ok") {
-    return reserved;
-  }
-
-  return decide(request, actor, "training_approval");
-}
-
-/**
- * Изменение стоимости автором до оплаты. Новую стоимость API записывает в заявку до запуска действия.
- * На этапе руководителя этого достаточно. После его согласования прежний резерв уже не про эту сумму:
- * заявка снова уходит руководителю, а резерв возвращается в бюджет.
- */
-function changeCost(request: RequestDocumentTopElem): ActionResult {
-  if (request.workflow_state.Value == "boss_approval") {
-    return "";
-  }
-
-  // Сначала руководитель: без него действие прервётся, и резерв должен остаться как был.
-  const sent = toManager(request);
-
-  if (sent == "") {
-    lib<Budget>("budget").release(request);
-  }
-
-  return sent;
-}
-
 function runAction(action: string, request: RequestDocumentTopElem, actor: Actor): ActionResult {
-  switch (action) {
-    case "submit":
-      return toManager(request);
-    case "boss_approve":
-      return bossApprove(request, actor);
-    case "boss_reject":
-      return decide(request, actor, "rejected");
-    case "training_approve":
-      return decide(request, actor, "payment");
-    case "training_reject":
-      // Отказ после резерва: деньги возвращаются в бюджет.
-      lib<Budget>("budget").release(request);
-      return decide(request, actor, "rejected");
-    case "pay":
-      // Оплата: резерв списывается (правило 4).
-      lib<Budget>("budget").charge(request);
-      return decide(request, actor, "in_training");
-    case "finish":
-      return decide(request, actor, "completed");
-    case "cancel":
-      // Отмена автором до оплаты: резерв, если он был, возвращается (правило 6).
-      // Автор не решал, поэтому в согласующие его не добавляем.
-      lib<Budget>("budget").release(request);
-      return decide(request, null, "cancelled");
-    case "change_cost":
-      return changeCost(request);
-    default:
-      throw "Неизвестное действие документооборота: " + action;
+  const rules = lib<Rules>("rules");
+  const budget = lib<Budget>("budget");
+  const transition = rules.transitionOf(action);
+  const target: Stage = (transition == undefined ? "boss_approval" : transition.to);
+  const moves = transition == undefined || target != request.workflow_state.Value;
+  let managerId: number | undefined;
+
+  // На этап руководителя заявка приходит к непосредственному руководителю автора (правило 3).
+  if (moves && rules.managerStages().indexOf(target) != -1) {
+    managerId = lib<Access>("access").managerOf(request.person_id.Value);
+
+    if (managerId == undefined) {
+      return "no_manager";
+    }
   }
+
+  const money = rules.moneyOf(target);
+
+  if (money == "reserved") {
+    // Бюджет — года даты начала (правило 1); период ищется при резерве: бюджет на год могут завести позже подачи.
+    const startDate = OptDate(customValue(request, "start_date"));
+    const reserved = budget.reserve(
+      request,
+      OptReal(customValue(request, "cost"), 0),
+      (startDate == undefined ? 0 : Year(startDate)),
+    );
+
+    if (reserved != "") {
+      return reserved;
+    }
+  } else {
+    budget.settle(request, money);
+  }
+
+  if (moves) {
+    // Автор не решает (отмена, изменение стоимости), поэтому в согласующие его не добавляем.
+    decide(request, (transition == undefined || transition.performer == "author" ? null : actor), target);
+  }
+
+  if (managerId != undefined) {
+    request.workflow_matchings.ObtainChildByKey(managerId, "person_id").is_main.Value = true;
+  }
+
+  return "";
 }
 
 /**
@@ -322,7 +296,7 @@ export function history(requestId: number): HistoryEntry[] {
       toStage: entries[i].finish_state.Value as Stage,
       // Отказ — конечный этап, поэтому комментарий к отказу у заявки один.
       comment: (
-        rejectComment != undefined && rules.isCommentRequired(entries[i].action_id.Value as AllowedAction)
+        rejectComment != undefined && rules.isCommentRequired(entries[i].action_id.Value)
           ? rejectComment.value.Value
           : null
       ),

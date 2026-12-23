@@ -4,7 +4,7 @@
 // в «Ждут решения» и не попадали в напоминания агента. Стоимости маленькие: списанное остаётся в бюджете.
 import assert from "node:assert/strict";
 import { after, describe, test } from "node:test";
-import type { BudgetInfo, RequestDetails, RequestInput, Stage, WorkflowAction } from "@training/types";
+import type { BudgetInfo, ListScope, RequestDetails, RequestInput, Stage, WorkflowAction } from "@training/types";
 import { apiGet, apiPost, expectData, expectError, type TestUser } from "./client.ts";
 
 const YEAR = 2027;
@@ -44,6 +44,12 @@ async function salesBudget(): Promise<BudgetInfo> {
   return sales;
 }
 
+/** Есть ли заявка в разделе списка пользователя (первые 100 заявок раздела). */
+async function inScope(user: TestUser, scope: ListScope, id: string): Promise<boolean> {
+  const list = await expectData<"list">(apiGet(user, "list", { scope, pageSize: 100 }));
+  return list.items.some((item) => item.id === id);
+}
+
 /** Id пользователя стенда. */
 async function userId(user: TestUser): Promise<string> {
   return (await expectData<"me">(apiGet(user, "me"))).id;
@@ -66,8 +72,7 @@ describe("подача", () => {
     assert.equal(request.approver?.fullname, "Соколова Анна Игоревна");
     assert.deepEqual(request.allowedActions, ["change_cost", "cancel"]);
 
-    const pending = await expectData<"list">(apiGet("dev_head", "list", { scope: "pending", pageSize: 100 }));
-    assert.ok(pending.items.some((item) => item.id === request.id));
+    assert.ok(await inScope("dev_head", "pending", request.id));
   });
 
   test("неполные поля — ошибка по каждому полю", async () => {
@@ -126,8 +131,14 @@ describe("согласование и оплата", () => {
     const request = await create("dev2");
     await actOk("dev_head", request.id, "boss_approve");
 
-    const decided = await expectData<"list">(apiGet("dev_head", "list", { scope: "decided", pageSize: 100 }));
-    assert.ok(decided.items.some((item) => item.id === request.id));
+    assert.ok(await inScope("dev_head", "decided", request.id));
+  });
+
+  test("отменённая до решения заявка не попадает руководителю в «Решал я»", async () => {
+    const request = await create("dev2");
+    await actOk("dev2", request.id, "cancel");
+
+    assert.ok(!(await inScope("dev_head", "decided", request.id)));
   });
 
   test("повторное действие — заявка уже на другом этапе", async () => {
@@ -240,6 +251,14 @@ describe("права", () => {
     await expectError(act("dev2", request.id, "cancel"), 404, "not_found");
     await expectError(act("sales_head", request.id, "boss_approve"), 404, "not_found");
     await expectError(apiGet("dev2", "history", { id: request.id }), 404, "not_found");
+  });
+
+  test("действие не в JSON отклоняется: так чужой сайт не вызовет его от имени пользователя", async () => {
+    const request = await create("dev1");
+
+    await expectError(apiPost("dev_head", "action", { id: request.id, action: "boss_approve" }, "text/plain"), 400, "validation");
+    const details = await expectData<"get">(apiGet("dev1", "get", { id: request.id }));
+    assert.equal(details.stage, "boss_approval");
   });
 
   test("неизвестное действие — ошибка запроса", async () => {

@@ -1,5 +1,7 @@
-// Правила заявки: статусы и кто что может сделать. Платформенных функций здесь нет,
-// поэтому правила проверяют юнит-тесты в Node, а на сервере их подключают через OpenCodeLib.
+// Правила заявки: этапы, статусы и переходы — кто, с какого этапа и на какой переводит заявку.
+// У каждого этапа свой статус денег заявки: деньги следуют за этапом, а не за действием.
+// Платформенных функций здесь нет, поэтому правила проверяют юнит-тесты в Node, а на сервере их
+// подключают через OpenCodeLib. Как деньги и согласующие меняются в документах — в workflow.ts и budget.ts.
 import type { AllowedAction, Stage, Status } from "@training/types";
 
 /** Кем пользователь приходится заявке. */
@@ -12,12 +14,32 @@ export interface Roles {
   isTrainingDepartment: boolean;
 }
 
+/**
+ * Деньги заявки на этапе: reserved — резерв в бюджете (правило 2), charged — списано (правило 4),
+ * none — в бюджете не числятся (до согласования руководителем, после отказа и отмены, правило 6).
+ */
+export type Money = "none" | "reserved" | "charged";
+
 interface StageInfo {
   stage: Stage;
   /** Статус, который по этапу видит сотрудник (четыре статуса из ТЗ). */
   status: Status;
-  /** Оплаты ещё не было: автор может отменить заявку или изменить стоимость. */
-  beforePayment: boolean;
+  money: Money;
+}
+
+/** Кто выполняет действие: автор, текущий согласующий руководитель или отдел обучения. */
+type Performer = "author" | "approver" | "training";
+
+/** Переход документооборота. */
+export interface Transition {
+  action: AllowedAction;
+  performer: Performer;
+  /** Этапы, на которых действие доступно. */
+  from: Stage[];
+  /** Этап после действия. */
+  to: Stage;
+  /** Нужен комментарий — у отказов. */
+  comment: boolean;
 }
 
 /**
@@ -26,14 +48,56 @@ interface StageInfo {
  */
 function stageStatuses(): StageInfo[] {
   return [
-    { stage: "boss_approval", status: "waiting", beforePayment: true },
-    { stage: "training_approval", status: "waiting", beforePayment: true },
-    { stage: "payment", status: "approved", beforePayment: true },
-    { stage: "in_training", status: "approved", beforePayment: false },
-    { stage: "completed", status: "approved", beforePayment: false },
-    { stage: "rejected", status: "rejected", beforePayment: false },
-    { stage: "cancelled", status: "cancelled", beforePayment: false },
+    { stage: "boss_approval", status: "waiting", money: "none" },
+    { stage: "training_approval", status: "waiting", money: "reserved" },
+    { stage: "payment", status: "approved", money: "reserved" },
+    { stage: "in_training", status: "approved", money: "charged" },
+    { stage: "completed", status: "approved", money: "charged" },
+    { stage: "rejected", status: "rejected", money: "none" },
+    { stage: "cancelled", status: "cancelled", money: "none" },
   ];
+}
+
+/**
+ * Все переходы, кроме подачи (её выполняет платформа при первом сохранении). Порядок задаёт порядок
+ * кнопок. Автор отменяет заявку и меняет стоимость до оплаты; после изменения стоимости заявка
+ * снова у руководителя (если она уже у него — там и остаётся).
+ */
+function transitions(): Transition[] {
+  const beforePayment: Stage[] = ["boss_approval", "training_approval", "payment"];
+  return [
+    { action: "change_cost", performer: "author", from: beforePayment, to: "boss_approval", comment: false },
+    { action: "cancel", performer: "author", from: beforePayment, to: "cancelled", comment: false },
+    { action: "boss_approve", performer: "approver", from: ["boss_approval"], to: "training_approval", comment: false },
+    { action: "boss_reject", performer: "approver", from: ["boss_approval"], to: "rejected", comment: true },
+    { action: "training_approve", performer: "training", from: ["training_approval"], to: "payment", comment: false },
+    { action: "training_reject", performer: "training", from: ["training_approval"], to: "rejected", comment: true },
+    { action: "pay", performer: "training", from: ["payment"], to: "in_training", comment: false },
+    { action: "finish", performer: "training", from: ["in_training"], to: "completed", comment: false },
+  ];
+}
+
+/** Переход по коду действия или undefined (подача и неизвестные коды). */
+export function transitionOf(action: string): Transition | undefined {
+  const table = transitions();
+  let i: number;
+
+  for (i = 0; i < table.length; i++) {
+    if (table[i].action == action) {
+      return table[i];
+    }
+  }
+
+  return undefined;
+}
+
+/** Выполняет ли пользователь с такими ролями действия этого исполнителя. Свою заявку не согласуешь (правило 3). */
+function performs(performer: Performer, roles: Roles): boolean {
+  if (roles.isAuthor) {
+    return performer == "author";
+  }
+
+  return (performer == "approver" && roles.isCurrentApprover) || (performer == "training" && roles.isTrainingDepartment);
 }
 
 /** Описание этапа. Неизвестный этап — ошибка данных. */
@@ -55,6 +119,11 @@ export function statusOfStage(stage: Stage): Status {
   return stageInfo(stage).status;
 }
 
+/** Деньги заявки на этапе. Неизвестный этап — ошибка данных. */
+export function moneyOf(stage: Stage): Money {
+  return stageInfo(stage).money;
+}
+
 /** Этапы, которые сводятся к статусу: для фильтра списка. Неизвестный статус — пустой список. */
 export function stagesOfStatus(status: string): Stage[] {
   const table = stageStatuses();
@@ -72,50 +141,45 @@ export function stagesOfStatus(status: string): Stage[] {
 
 /** Что пользователь может сделать с заявкой на этом этапе. */
 export function allowedActions(stage: Stage, roles: Roles): AllowedAction[] {
+  const table = transitions();
   const actions: AllowedAction[] = [];
+  let i: number;
 
-  // Свою заявку согласовать нельзя (правило 3), даже руководителю и отделу обучения.
-  if (roles.isAuthor) {
-    if (stageInfo(stage).beforePayment) {
-      actions.push("change_cost");
-      actions.push("cancel");
-    }
-
-    return actions;
-  }
-
-  if (roles.isCurrentApprover && stage == "boss_approval") {
-    actions.push("boss_approve");
-    actions.push("boss_reject");
-  }
-
-  if (roles.isTrainingDepartment) {
-    if (stage == "training_approval") {
-      actions.push("training_approve");
-      actions.push("training_reject");
-    } else if (stage == "payment") {
-      actions.push("pay");
-    } else if (stage == "in_training") {
-      actions.push("finish");
+  for (i = 0; i < table.length; i++) {
+    if (table[i].from.indexOf(stage) != -1 && performs(table[i].performer, roles)) {
+      actions.push(table[i].action);
     }
   }
 
   return actions;
 }
 
-/** Этапы, на которых у пользователя с такими ролями есть действия: из них список «Ждут моего решения». */
-export function stagesWithActions(roles: Roles): Stage[] {
-  const table = stageStatuses();
+/** Этапы, на которых у исполнителя есть действия, в порядке таблицы. */
+function stagesOf(performer: Performer): Stage[] {
+  const table = transitions();
   const stages: Stage[] = [];
   let i: number;
+  let j: number;
 
   for (i = 0; i < table.length; i++) {
-    if (allowedActions(table[i].stage, roles).length > 0) {
-      stages.push(table[i].stage);
+    for (j = 0; j < table[i].from.length; j++) {
+      if (table[i].performer == performer && stages.indexOf(table[i].from[j]) == -1) {
+        stages.push(table[i].from[j]);
+      }
     }
   }
 
   return stages;
+}
+
+/** Этапы, на которых решает текущий согласующий руководитель: «Ждут моего решения» и адресат напоминания. */
+export function managerStages(): Stage[] {
+  return stagesOf("approver");
+}
+
+/** Этапы, на которых действует отдел обучения: его «Ждут моего решения». */
+export function trainingStages(): Stage[] {
+  return stagesOf("training");
 }
 
 /**
@@ -123,10 +187,8 @@ export function stagesWithActions(roles: Roles): Stage[] {
  * от «заявка уже на другом этапе» (wrong_stage), а документооборот не выполняет действие на чужом этапе.
  */
 export function stageAllowsAction(action: AllowedAction, stage: Stage): boolean {
-  // Автор и все согласующие разом: у автора свои действия, у остальных ролей — свои.
-  const author: Roles = { isAuthor: true, isCurrentApprover: false, isTrainingDepartment: false };
-  const approvers: Roles = { isAuthor: false, isCurrentApprover: true, isTrainingDepartment: true };
-  return allowedActions(stage, author).indexOf(action) != -1 || allowedActions(stage, approvers).indexOf(action) != -1;
+  const transition = transitionOf(action);
+  return transition != undefined && transition.from.indexOf(stage) != -1;
 }
 
 /**
@@ -150,7 +212,8 @@ export function calendarDaysBack(weekDay: number, workingDays: number): number {
   return back;
 }
 
-/** Для отказа комментарий обязателен. */
-export function isCommentRequired(action: AllowedAction): boolean {
-  return action == "boss_reject" || action == "training_reject";
+/** Нужен ли действию комментарий (отказы). Код не из таблицы (подача) — не нужен. */
+export function isCommentRequired(action: string): boolean {
+  const transition = transitionOf(action);
+  return transition != undefined && transition.comment;
 }

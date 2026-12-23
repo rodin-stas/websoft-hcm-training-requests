@@ -4,9 +4,11 @@
 // (подразделение сотрудника или ближайший родитель с центром затрат, с учётом общих настроек HCM).
 // У центра затрат берётся бюджет типа «Внешнее обучение» на бюджетный период заявки.
 // Деньги по заявке — одна выплата с кодом training_<id заявки>: plan — резерв, close — списано,
-// cancel — деньги вернулись. Остаток = лимит − (резерв + списано).
+// cancel — деньги вернулись. Остаток = лимит − (резерв + списано). Какие деньги нужны на каком этапе,
+// решают правила (rules.moneyOf), а документооборот приводит выплату к ним после каждого действия.
 import type { BudgetInfo } from "@training/types";
 import type { Viewer } from "./access";
+import type { Money } from "./rules";
 
 type Requests = typeof import("./requests");
 
@@ -15,8 +17,16 @@ function lib<T>(name: string): T {
   return OpenCodeLib<T>("x-local://wt/web/training_requests/lib/" + name + ".js");
 }
 
-/** Результат резерва: ok или код ошибки контракта API. */
-export type ReserveResult = "ok" | "no_budget" | "budget_exceeded";
+/** Бюджет, в котором резервируется заявка. */
+interface BudgetRef {
+  id: XmlElem<number>;
+  currency: XmlElem<string>;
+}
+
+/** Бюджет действующий или планируемый (на следующий год его заводят заранее); отменённые и архивные не в счёт. */
+function usableBudget(): string {
+  return "b.state NOT IN ('cancel', 'archive')";
+}
 
 interface BudgetRow {
   id: XmlElem<number>;
@@ -44,7 +54,7 @@ function budgetRows(where: string): BudgetInfo[] {
     JOIN dbo.budget_periods bp ON bp.id = b.budget_period_id
     JOIN dbo.cost_centers cc ON cc.id = b.cost_center_id
     LEFT JOIN dbo.payments p ON p.budget_id = b.id AND p.status IN ('plan', 'close')
-    WHERE ${where}
+    WHERE ${usableBudget()} AND ${where}
     GROUP BY b.id, b.cost, cc.id, cc.name, bp.code
     ORDER BY cc.name`));
   const result: BudgetInfo[] = [];
@@ -54,7 +64,6 @@ function budgetRows(where: string): BudgetInfo[] {
   let reserved: number;
   let charged: number;
 
-  // Только цикл по индексу: for…of TypeScript собирает в «var _i = 0, rows_1 = rows», а HCM так не умеет.
   for (i = 0; i < ArrayCount(rows); i++) {
     row = rows[i];
     limit = OptReal(row.cost, 0);
@@ -80,7 +89,7 @@ function costCenterOf(personId: number): number | undefined {
 }
 
 /** Бюджетный период года (по коду) или undefined. Заявка относится к году даты начала (правило 1). */
-export function periodOfYear(year: number): number | undefined {
+function periodOfYear(year: number): number | undefined {
   const row = ArrayOptFirstElem(XQuery<{ id: XmlElem<number> }>(`sql:
     SELECT TOP 1 id FROM dbo.budget_periods WHERE code = ${SqlLiteral(String(year))}`));
 
@@ -92,22 +101,18 @@ export function periodOfYear(year: number): number | undefined {
 }
 
 /** Бюджет обучения сотрудника на период (id и валюта) или undefined. */
-function budgetOf(personId: number, periodId: number): { id: XmlElem<number>; currency: XmlElem<string> } | undefined {
+function budgetOf(personId: number, periodId: number): BudgetRef | undefined {
   const costCenterId = costCenterOf(personId);
 
   if (costCenterId == undefined) {
     return undefined;
   }
 
-  return ArrayOptFirstElem(XQuery<{ id: XmlElem<number>; currency: XmlElem<string> }>(`sql:
+  return ArrayOptFirstElem(XQuery<BudgetRef>(`sql:
     SELECT TOP 1 b.id, b.currency FROM dbo.budgets b
     JOIN dbo.budget_types bt ON bt.id = b.type_id AND bt.code = 'training'
-    WHERE b.cost_center_id = ${SqlLiteral(costCenterId)} AND b.budget_period_id = ${SqlLiteral(periodId)}`));
-}
-
-/** Один бюджет с суммами. */
-export function budgetInfo(budgetId: number): BudgetInfo | undefined {
-  return ArrayOptFirstElem(budgetRows(`b.id = ${SqlLiteral(budgetId)}`));
+    WHERE ${usableBudget()} AND b.cost_center_id = ${SqlLiteral(costCenterId)}
+      AND b.budget_period_id = ${SqlLiteral(periodId)}`));
 }
 
 /**
@@ -122,7 +127,8 @@ export function budgetsForUser(viewer: Viewer, year: number): BudgetInfo[] {
     return budgetRows(yearCondition);
   }
 
-  const persons = ArrayUnion(viewer.subordinates, lib<Requests>("requests").awaitingAuthors(viewer)) as number[];
+  const requests = lib<Requests>("requests");
+  const persons = ArrayUnion(viewer.subordinates, requests.awaitingAuthors(viewer)) as number[];
   const costCenters: number[] = [];
   let costCenterId: number | undefined;
   let i: number;
@@ -139,7 +145,7 @@ export function budgetsForUser(viewer: Viewer, year: number): BudgetInfo[] {
     return [];
   }
 
-  return budgetRows(`${yearCondition} AND b.cost_center_id IN (${ArrayMerge(costCenters, "SqlLiteral(This)", ", ")})`);
+  return budgetRows(`${yearCondition} AND b.cost_center_id IN (${requests.sqlList(costCenters)})`);
 }
 
 /** Код выплаты заявки. */
@@ -147,22 +153,29 @@ function paymentCode(request: RequestDocumentTopElem): string {
   return "training_" + request.id.Value;
 }
 
-/** Выплата заявки из каталога или undefined, если резерва ещё не было. По автору — ради индекса: у code его нет. */
+/**
+ * Выплата заявки из каталога или undefined, если резерва ещё не было. Без бюджетного периода резерва
+ * не было точно (период ставит reserve) — тогда и запрос не нужен. По автору — ради индекса: у code его нет.
+ */
 function paymentOf(request: RequestDocumentTopElem): PaymentRow | undefined {
+  if (!request.budget_period_id.HasValue) {
+    return undefined;
+  }
+
   return ArrayOptFirstElem(XQuery<PaymentRow>(`sql:
     SELECT TOP 1 id, status FROM dbo.payments
     WHERE person_id = ${SqlLiteral(request.person_id.Value)} AND code = ${SqlLiteral(paymentCode(request))}`));
 }
 
-/** Поставить выплате заявки статус. Без выплаты или в том же статусе ничего не делает и документ не открывает. */
-function setPaymentStatus(request: RequestDocumentTopElem, status: string): void {
+/**
+ * Списать резерв (charged) или вернуть деньги в бюджет (none). Без выплаты или в том же статусе
+ * ничего не делает и документ не открывает. Резерв — только через reserve: там проверка лимита.
+ */
+export function settle(request: RequestDocumentTopElem, money: Exclude<Money, "reserved">): void {
+  const status = (money == "charged" ? "close" : "cancel");
   const row = paymentOf(request);
 
-  if (row == undefined) {
-    return;
-  }
-
-  if (row.status.Value == status) {
+  if (row == undefined || row.status.Value == status) {
     return;
   }
 
@@ -177,8 +190,9 @@ function setPaymentStatus(request: RequestDocumentTopElem, status: string): void
 }
 
 /**
- * Зарезервировать стоимость заявки в бюджете (согласование руководителем). Бюджет — по автору
- * заявки и её бюджетному периоду; стоимость передаётся явно, потому что при её изменении она новая.
+ * Зарезервировать стоимость заявки в бюджете (переход на этап с резервом). Бюджет — центра затрат
+ * автора на период года year; стоимость передаётся явно, потому что при её изменении она новая.
+ * Если резерв уже есть (заявка переходит между этапами с резервом), ничего не делает.
  *
  * Общей блокировки в HCM нет, поэтому проверка идёт после записи: выплата сохраняется в статусе plan,
  * потом пересчитывается остаток со всеми выплатами бюджета. Если он ушёл в минус, своя выплата
@@ -186,10 +200,23 @@ function setPaymentStatus(request: RequestDocumentTopElem, status: string): void
  * остаток пройдёт одно, а в редком случае точного совпадения откажут оба и одно можно повторить.
  *
  * Повторный вызов для той же заявки не создаёт вторую выплату: она ищется по коду.
+ * Возвращает пустую строку или код ошибки, как действия документооборота.
  */
-export function reserve(request: RequestDocumentTopElem, cost: number): ReserveResult {
+export function reserve(request: RequestDocumentTopElem, cost: number, year: number): "" | "no_budget" | "budget_exceeded" {
+  const found = paymentOf(request);
+
+  if (found != undefined && found.status.Value == "plan") {
+    return "";
+  }
+
   const personId = request.person_id.Value;
-  const periodId = request.budget_period_id.Value;
+  const periodId = periodOfYear(year);
+
+  if (periodId == undefined) {
+    return "no_budget";
+  }
+
+  request.budget_period_id.Value = periodId;
   const budget = budgetOf(personId, periodId);
 
   if (budget == undefined) {
@@ -205,7 +232,6 @@ export function reserve(request: RequestDocumentTopElem, cost: number): ReserveR
     throw "Не найден тип выплаты с кодом training: проверьте настройку стенда";
   }
 
-  const found = paymentOf(request);
   let payment: PaymentDocument;
 
   if (found == undefined) {
@@ -231,23 +257,13 @@ export function reserve(request: RequestDocumentTopElem, cost: number): ReserveR
   te.payment_type_id.Value = paymentType.id.Value;
   payment.Save();
 
-  const info = budgetInfo(budgetId);
+  const info = ArrayOptFirstElem(budgetRows(`b.id = ${SqlLiteral(budgetId)}`));
 
   if (info != undefined && info.available >= 0) {
-    return "ok";
+    return "";
   }
 
   te.status.Value = "cancel";
   payment.Save();
   return "budget_exceeded";
-}
-
-/** Списать зарезервированное (переход на этап «на обучении», правило 4). */
-export function charge(request: RequestDocumentTopElem): void {
-  setPaymentStatus(request, "close");
-}
-
-/** Вернуть деньги в бюджет (отказ, отмена, изменение стоимости после согласования, правило 6). Без резерва ничего не делает. */
-export function release(request: RequestDocumentTopElem): void {
-  setPaymentStatus(request, "cancel");
 }
