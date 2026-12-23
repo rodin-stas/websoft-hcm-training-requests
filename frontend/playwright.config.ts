@@ -1,4 +1,5 @@
 import { defineConfig } from "@playwright/test";
+import { BASE_URL } from "./e2e/auth";
 
 // Сквозные тесты идут на стенде: страница приложения внутри настоящего портала.
 // Браузер — установленный Google Chrome, отдельный скачивать не нужно.
@@ -7,7 +8,7 @@ export default defineConfig({
   workers: 1,
   reporter: "list",
   use: {
-    baseURL: process.env.HCM_URL ?? "http://127.0.0.1:8090",
+    baseURL: BASE_URL,
     channel: "chrome",
     viewport: { width: 1440, height: 900 },
     screenshot: "only-on-failure",

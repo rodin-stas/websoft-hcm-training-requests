@@ -26,8 +26,12 @@ body.mode-training_requests .zone-main-wrapper,
   height: 100%;
 }
 
-/* Прокрутка — внутри v-main (scrollable), а не у страницы. */
+/*
+ * Прокрутка — внутри v-main (scrollable), а не у страницы. Панели Vuetify (absolute)
+ * позиционируются относительно приложения, а не окна: иначе легли бы поверх шапки портала.
+ */
 .v-application {
+  position: relative;
   height: 100%;
   background: transparent;
 }
@@ -37,15 +41,87 @@ body.mode-training_requests .zone-main-wrapper,
 }
 
 /*
- * Портал задаёт полям ввода глобально рамку, тень, фон и размер шрифта
- * (input[type="text"], textarea). Vuetify эти свойства у своих полей не задаёт, поэтому сбрасываем;
- * padding остаётся за Vuetify (.v-field__input).
+ * Портал задаёт стили прямо тегам: button, a, td, hr, header, h1–h6, полям ввода. Vuetify 4 держит свои стили
+ * в CSS-слоях (@layer), а правило вне слоя сильнее любого правила в слое, как бы точно ни был
+ * написан селектор. Поэтому кнопки выходили прозрачными с рамкой, ссылки-вкладки синими,
+ * у ячеек таблицы пропадали отступы, а шапка приложения (v-app-bar — это <header>) получала
+ * высоту и фон шапки портала. revert-layer отменяет правило портала для этих свойств,
+ * и действует значение из слоя Vuetify. Префикс корня (его добавляет сборка) ограничивает сброс
+ * приложением и делает селектор не слабее портального, а наши стили идут на странице позже.
+ * Сбрасываем от корня, а не от .v-application: диалоги и меню Vuetify монтирует в корень,
+ * рядом с .v-application.
  */
-.v-field input,
-.v-field textarea {
-  border: 0;
-  border-radius: 0;
-  box-shadow: none;
-  background-color: transparent;
-  font-size: inherit;
+button,
+button:hover,
+input,
+input:focus,
+textarea,
+textarea:focus {
+  appearance: revert-layer;
+  border: revert-layer;
+  border-radius: revert-layer;
+  padding: revert-layer;
+  margin: revert-layer;
+  box-shadow: revert-layer;
+  background-color: revert-layer;
+  color: revert-layer;
+  font-size: revert-layer;
+  cursor: revert-layer;
+}
+
+a,
+a:visited,
+a:hover,
+a:active {
+  color: revert-layer;
+  text-decoration: revert-layer;
+}
+
+td,
+hr {
+  padding: revert-layer;
+  margin: revert-layer;
+}
+
+header {
+  height: revert-layer;
+  background-color: revert-layer;
+  position: revert-layer;
+  top: revert-layer;
+  left: revert-layer;
+  width: revert-layer;
+  border-bottom: revert-layer;
+  z-index: revert-layer;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  font-family: revert-layer;
+  font-size: revert-layer;
+  font-weight: revert-layer;
+  line-height: revert-layer;
+  margin: revert-layer;
+}
+
+/*
+ * Раздел приложения занимает всю высоту v-main, прокручивается только таблица.
+ * position: static — чтобы панель карточки (v-navigation-drawer absolute внутри раздела)
+ * отсчитывалась от v-main и вставала сразу под шапкой, а не от прокручиваемой области.
+ */
+.v-main__scroller {
+  display: flex;
+  flex-direction: column;
+  position: static;
+}
+
+.section-view {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  padding: 16px;
 }
