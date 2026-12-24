@@ -12,6 +12,10 @@
 // «Отдел обучения», в получателях её сотрудники с email. Если писать некому (нет руководителя, группы
 // или email), платформа письмо не создаёт, а заявка ждёт следующего запуска, причина — в журнале.
 //
+// Ссылки в письме строятся от адреса портала из общих настроек (portal_base_url): отделу обучения — на
+// карточку каждой заявки в разделе «Согласование», руководителю — на приложение (карточку он открыть не
+// может: автор заявки не его прямой подчинённый). Адреса нет — в письме нет ни ссылок, ни строки о приложении, причина в журнале.
+//
 // Повторный запуск ничего не дублирует: после письма в заявке ставится отметка agent_notified
 // «этап|дата прихода на этап», а заявки с такой отметкой запрос пропускает. Новый приход на этап —
 // новое ожидание и новое письмо по истечении срока. Историю заявки агент не трогает.
@@ -110,31 +114,51 @@ function addToLetters(letters: Letter[], byManager: boolean, objectId: number, r
   }
 }
 
-/** Строка письма о заявке: номер, сотрудник, обучение, у кого и с какого дня ждёт. */
-function letterLine(row: OverdueRow, byManager: boolean): string {
+/**
+ * Ссылка на приложение: portal — адрес портала из общих настроек, hash — раздел или карточка
+ * (шаблон фронта отдаёт страницу /_wt/training_requests, остальное — после #).
+ */
+function appLink(portal: string, hash: string, text: string): string {
+  const url = UrlAppendPath(portal, "/_wt/training_requests") + hash;
+  return "<a href=\"" + HtmlEncode(url) + "\">" + HtmlEncode(text) + "</a>";
+}
+
+/**
+ * Строка письма о заявке: номер, сотрудник, обучение, у кого и с какого дня ждёт. Номер — ссылка на карточку,
+ * если письмо отделу обучения и адрес портала задан.
+ */
+function letterLine(row: OverdueRow, byManager: boolean, portal: string): string {
   const waitingFor = (
     byManager
       ? "согласования руководителем " + row.approver_fullname.Value
       : "согласования отделом обучения"
   );
-  return "<li>Заявка № " + HtmlEncode(row.code.Value) + ", " + HtmlEncode(row.person_fullname.Value)
+  const number = "Заявка № " + row.code.Value;
+  return "<li>" + (byManager || IsEmptyValue(portal) ? HtmlEncode(number) : appLink(portal, "#/approvals/" + row.id.Value, number))
+    + ", " + HtmlEncode(row.person_fullname.Value)
     + ": «" + HtmlEncode(row.training_name.Value) + "». Ждёт " + HtmlEncode(waitingFor)
     + " с " + StrDate(row.arrived.Value, false) + ".</li>";
 }
 
-/** Текст письма (HTML): шаблон уведомления выводит его как есть. */
-function letterText(letter: Letter, days: number): string {
+/** Текст письма (HTML): шаблон уведомления выводит его как есть. Без адреса портала — без ссылок и строки о приложении. */
+function letterText(letter: Letter, days: number, portal: string): string {
   let lines = "";
   let i: number;
 
   for (i = 0; i < letter.rows.length; i++) {
-    lines += letterLine(letter.rows[i], letter.byManager);
+    lines += letterLine(letter.rows[i], letter.byManager, portal);
   }
+
+  const appLine = (
+    IsEmptyValue(portal)
+      ? ""
+      : "<p>Решение принимается в приложении " + appLink(portal, "", "«Заявки на внешнее обучение»")
+        + ", раздел " + appLink(portal, "#/approvals", "«Согласование»") + ".</p>"
+  );
 
   return "<p>Эти заявки на внешнее обучение ждут решения больше " + days + " "
     + IntModSelector(days, "рабочих дней|рабочего дня|рабочих дней") + ":</p>"
-    + "<ul>" + lines + "</ul>"
-    + "<p>Решение принимается в приложении «Заявки на внешнее обучение», раздел «Согласование».</p>";
+    + "<ul>" + lines + "</ul>" + appLine;
 }
 
 /**
@@ -168,6 +192,7 @@ export function sendReminders(now: Date, days: number): RemindersResult {
   const rows = overdueRows(cutoffDate(now, days));
   const groupId = access.trainingDepartmentId();
   const managerStages = lib<Rules>("rules").managerStages();
+  const portal = Trim(global_settings.settings.portal_base_url.Value);
   const letters: Letter[] = [];
   const noRecipient: number[] = [];
   let approverId: number | undefined;
@@ -197,6 +222,10 @@ export function sendReminders(now: Date, days: number): RemindersResult {
     }
   }
 
+  if (rows.length > 0 && IsEmptyValue(portal)) {
+    log.warning("Напоминания уходят без ссылок: в общих настройках не задан адрес портала");
+  }
+
   if (noRecipient.length > 0) {
     log.warning("Некому напомнить о заявках: нет руководителя согласующего или группы отдела обучения", {
       requests: noRecipient.join(", "),
@@ -206,7 +235,7 @@ export function sendReminders(now: Date, days: number): RemindersResult {
   for (i = 0; i < letters.length; i++) {
     notification = (letters[i].byManager ? "training_requests_overdue" : "training_requests_overdue_group");
 
-    if (tools.create_notification(notification, letters[i].objectId, letterText(letters[i], days))) {
+    if (tools.create_notification(notification, letters[i].objectId, letterText(letters[i], days, portal))) {
       marked += markNotified(letters[i].rows, log);
       sent++;
     } else {
